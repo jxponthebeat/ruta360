@@ -133,7 +133,7 @@ label.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--
 .addbtn.on{background:var(--red);border-color:var(--red);color:#fff}
 .addbtn svg{width:18px;height:18px}
 .map-wrap{position:relative;overflow:hidden}
-#map{position:absolute;inset:0;background:#0b0b0d;z-index:0;isolation:isolate}
+#map{position:absolute;inset:0;background:#e9e5dc;z-index:0;isolation:isolate}
 .route-map{isolation:isolate}
 .zlow .pin .tg.eye{display:none}
 .zlow .pin:not(.big) .tags{display:none}
@@ -150,7 +150,9 @@ label.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--
 .geo-bar .bar{grid-column:1/-1;height:4px;border-radius:4px;background:var(--panel3);overflow:hidden}
 .geo-bar .bar i{display:block;height:100%;width:0;background:var(--red);transition:width .4s}
 .list-toggle{display:none}
-.regions{position:absolute;left:14px;right:72px;top:14px;z-index:550;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
+.hs{position:relative;min-width:0}
+.hs-regions{position:absolute;left:14px;right:72px;top:14px;z-index:550}
+.regions{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
 .regions::-webkit-scrollbar{display:none}
 .rchip{flex:none;display:flex;align-items:center;gap:7px;height:40px;padding:0 12px 0 10px;border-radius:12px;border:1px solid var(--line2);background:rgba(16,16,18,.92);color:var(--ink);font-size:13px;font-weight:600;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.45);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .rchip i{width:10px;height:10px;border-radius:3px;background:var(--rc)}
@@ -167,8 +169,19 @@ label.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--
 .region-label{background:rgba(10,10,11,.82)!important;border:1px solid rgba(255,255,255,.18)!important;color:#fff!important;font:700 12px var(--ft)!important;border-radius:10px!important;padding:4px 9px!important;box-shadow:0 4px 14px rgba(0,0,0,.5)!important;white-space:nowrap}
 .region-label::before{display:none!important}
 
+/* horizontal scrollers */
+.hs>.chips,.hs>.regions,.hs>.seg{scroll-behavior:smooth;overscroll-behavior-x:contain;cursor:grab}
+.hs.can-r>.chips,.hs.can-r>.regions,.hs.can-r>.seg{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 56px),transparent)}
+.hs.can-l>.chips,.hs.can-l>.regions,.hs.can-l>.seg{-webkit-mask-image:linear-gradient(90deg,transparent,#000 56px);mask-image:linear-gradient(90deg,transparent,#000 56px)}
+.hs.can-l.can-r>.chips,.hs.can-l.can-r>.regions,.hs.can-l.can-r>.seg{-webkit-mask-image:linear-gradient(90deg,transparent,#000 56px,#000 calc(100% - 56px),transparent);mask-image:linear-gradient(90deg,transparent,#000 56px,#000 calc(100% - 56px),transparent)}
+.hs-btn{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:32px;height:32px;border-radius:50%;border:1px solid var(--line2);background:rgba(20,20,22,.96);color:#fff;display:none;place-items:center;box-shadow:0 4px 14px rgba(0,0,0,.6);padding:0}
+.hs-btn svg{width:16px;height:16px;stroke-width:2.4}
+.hs-l{left:-4px}.hs-r{right:-4px}
+.hs.can-l .hs-l,.hs.can-r .hs-r{display:grid}
+.hs-regions .hs-btn{width:36px;height:36px}
+@media (hover:none){.hs-btn{width:30px;height:30px;opacity:.95}}
 /* Leaflet skin */
-.leaflet-container{font-family:var(--fb);background:#0b0b0d}
+.leaflet-container{font-family:var(--fb);background:#e9e5dc}
 .leaflet-control-attribution{background:rgba(10,10,11,.75)!important;color:#888!important;font-size:10px!important}
 .leaflet-control-attribution a{color:#bbb!important}
 .leaflet-control-zoom{border:0!important;box-shadow:var(--shadow)!important}
@@ -359,6 +372,7 @@ label.fld{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--
   #view-map{grid-template-columns:1fr}
   .panel{position:absolute;inset:0;z-index:560;transform:translateY(100%);transition:transform .3s cubic-bezier(.2,.8,.2,1);border:0}
   #view-map.list-open .panel{transform:none}
+  .list{padding-bottom:90px}
   .list-toggle{display:flex;position:absolute;left:50%;transform:translateX(-50%);bottom:16px;z-index:570;align-items:center;gap:8px;height:46px;padding:0 18px;border-radius:99px;border:0;background:#fff;color:#0a0a0b;font-weight:700;box-shadow:var(--shadow)}
   #view-map.list-open .list-toggle{position:fixed;bottom:calc(var(--nav) + var(--sab) + 16px);background:var(--red);color:#fff}
   .legend{bottom:74px;max-width:min(300px,calc(100% - 90px))}

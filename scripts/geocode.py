@@ -1,0 +1,105 @@
+"""Pre-locate every store so the map is instant for the whole team.
+
+Runs inside the GitHub Action (it has internet). Writes data/geo.js.
+1) US Census Geocoder batch (one request for all addresses, free, no key)
+2) OpenStreetMap Nominatim for anything Census missed (1 request/second, per its policy)
+3) Photon (OSM) as a last try
+Addresses that still can't be found are written as "failed" so the app lists them for a manual pin.
+Nothing is guessed: only results inside San Joaquin County with street or house precision are kept.
+"""
+import csv, io, json, os, re, sys, time, urllib.parse, urllib.request, uuid
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STORES = json.load(open(os.path.join(ROOT, "data", "stores.json")))
+OUT = os.path.join(ROOT, "data", "geo.js")
+BBOX = (37.40, 38.36, -121.70, -120.80)  # s, n, w, e
+UA = "Ruta360-geocoder/1.0 (El Cejas sales app; GitHub Action)"
+
+def inbox(lat, lng):
+    return BBOX[0] < lat < BBOX[1] and BBOX[2] < lng < BBOX[3]
+
+def load_existing():
+    if not os.path.exists(OUT):
+        return {}
+    m = re.search(r"window\.RUTA_GEO\s*=\s*(\{.*\});", open(OUT).read(), re.S)
+    return json.loads(m.group(1)) if m else {}
+
+def census_batch(rows):
+    boundary = uuid.uuid4().hex
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    for r in rows:
+        w.writerow([r["id"], r["g"] or r["a"], r["c"], "CA", ""])
+    body = (
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"benchmark\"\r\n\r\nPublic_AR_Current\r\n"
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"addressFile\"; filename=\"a.csv\"\r\nContent-Type: text/csv\r\n\r\n"
+        + buf.getvalue() + f"\r\n--{boundary}--\r\n"
+    ).encode()
+    req = urllib.request.Request("https://geocoding.geo.census.gov/geocoder/locations/addressbatch", data=body,
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}", "User-Agent": UA})
+    txt = urllib.request.urlopen(req, timeout=300).read().decode("utf-8", "replace")
+    out = {}
+    for row in csv.reader(io.StringIO(txt)):
+        if len(row) >= 6 and row[2] == "Match" and row[5]:
+            lng, lat = map(float, row[5].split(","))
+            if inbox(lat, lng):
+                out[row[0]] = {"lat": round(lat, 6), "lng": round(lng, 6), "q": "exact" if row[3] == "Exact" else "street", "src": "census"}
+    return out
+
+def get_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en"})
+    return json.loads(urllib.request.urlopen(req, timeout=30).read())
+
+def nominatim(s):
+    q = urllib.parse.urlencode({"format": "jsonv2", "limit": 1, "countrycodes": "us", "street": s["g"] or s["a"], "city": s["c"], "state": "California"})
+    try:
+        j = get_json("https://nominatim.openstreetmap.org/search?" + q)
+    except Exception:
+        return None
+    if j:
+        h = j[0]; lat, lng, rank = float(h["lat"]), float(h["lon"]), int(h.get("place_rank", 0))
+        if inbox(lat, lng) and rank >= 26:
+            return {"lat": round(lat, 6), "lng": round(lng, 6), "q": "exact" if rank >= 30 else "street", "src": "nominatim"}
+    return None
+
+def photon(s):
+    q = urllib.parse.urlencode({"q": f'{s["g"] or s["a"]}, {s["c"]}, CA', "limit": 1, "bbox": f"{BBOX[2]},{BBOX[0]},{BBOX[3]},{BBOX[1]}"})
+    try:
+        j = get_json("https://photon.komoot.io/api/?" + q)
+    except Exception:
+        return None
+    f = (j.get("features") or [None])[0]
+    if f:
+        lng, lat = f["geometry"]["coordinates"]; ty = f["properties"].get("type")
+        if inbox(lat, lng) and ty in ("house", "street"):
+            return {"lat": round(lat, 6), "lng": round(lng, 6), "q": "exact" if ty == "house" else "street", "src": "photon"}
+    return None
+
+def main():
+    geo = {k: v for k, v in load_existing().items() if v.get("q") != "failed"}
+    todo = [s for s in STORES if s["id"] not in geo]
+    print(f"{len(STORES)} stores, {len(todo)} to locate")
+    if todo:
+        try:
+            got = census_batch(todo)
+            geo.update(got)
+            print(f"Census matched {len(got)}")
+        except Exception as e:
+            print("Census batch failed:", e)
+    todo = [s for s in STORES if s["id"] not in geo]
+    for i, s in enumerate(todo):
+        r = nominatim(s)
+        time.sleep(1.1)
+        if not r:
+            r = photon(s)
+            time.sleep(0.4)
+        geo[s["id"]] = r or {"q": "failed", "src": "none"}
+        print(f"  {i + 1}/{len(todo)} {s['n']}: {geo[s['id']].get('src')}")
+    ok = sum(1 for v in geo.values() if v.get("q") != "failed")
+    print(f"Located {ok} of {len(STORES)}")
+    with open(OUT, "w") as f:
+        f.write("/* Store locations, created by scripts/geocode.py in the GitHub Action. */\n")
+        f.write("window.RUTA_GEO=" + json.dumps(geo, separators=(",", ":")) + ";\n")
+
+if __name__ == "__main__":
+    main()

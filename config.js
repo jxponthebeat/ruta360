@@ -4,6 +4,6 @@
    (Supabase dashboard → Project Settings → API). The anon key is meant to be public;
    your data is protected by the sign-in rules in supabase/schema.sql. */
 window.RUTA_CONFIG = {
-  supabaseUrl: "",
-  supabaseAnonKey: ""
+  supabaseUrl: "https://xttkdzrgjrnosiiboegk.supabase.co",
+  supabaseAnonKey: "sb_publishable_9WvJFKdwowLpk6vnuYYrvg_5Jjduzc9"
 };

@@ -24,7 +24,7 @@ Data comes from *El Cejas San Joaquin County Sales Team Field Guide* (Donaghy or
 2. In Cloudflare, go to **Workers & Pages → Create → Pages → Connect to Git** and pick the repo.
 3. Leave the build command empty and set the output directory to `/`. Then deploy. You get a link like `https://ruta360.pages.dev`.
 
-**GitHub Pages:** go to the repo's **Settings → Pages → Deploy from branch → main / root**.
+**GitHub Pages:** add `.github/workflows/deploy.yml` and set **Settings → Pages → Source → GitHub Actions**. The workflow pre-locates every store and builds the offline map (see GITHUB_SETUP.md).
 
 The first time the app opens, it looks up every address on OpenStreetMap at 1 per second (about 5 minutes for 268 stores). The results are saved, and with team sync turned on they're shared, so this only happens once for the whole team.
 
@@ -51,7 +51,7 @@ Each rep opens the app, goes to **Team**, enters their email, and types in the c
 Re-run the scripts in `/src` on a new guide PDF (`parse2.py`, then `build_data.py`), which rebuilds `data/stores.js`. Store IDs come from name + address, so visit history carries over.
 
 ## Open-source stack
-Leaflet 1.9.4 · leaflet.heat · OpenStreetMap / CARTO / Esri tiles · Nominatim + Photon geocoding · supabase-js 2 · vanilla HTML/CSS/JS with no build step. MIT license.
+Leaflet 1.9.4 · leaflet.heat · protomaps-leaflet + PMTiles offline map (OpenStreetMap data) · OpenStreetMap tiles online fallback · Esri satellite · Nominatim + Photon geocoding · supabase-js 2 · vanilla HTML/CSS/JS with no build step. MIT license.
 
 ---
 **Español (resumen):** Sube la carpeta a un repo **privado** de GitHub y publícalo gratis con Cloudflare Pages o Netlify. Para sincronizar en vivo, crea un proyecto gratis en Supabase, pega `supabase/schema.sql` en el SQL Editor, invita a cada vendedor y copia la URL y la clave *anon* en `config.js`. En iPhone: Safari → Compartir → Agregar a inicio.

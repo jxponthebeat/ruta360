@@ -66,3 +66,7 @@ do $$ declare t text; begin
     exception when duplicate_object then null; end;
   end loop;
 end $$;
+
+-- API access for signed-in users (needed if "Grant API access to new tables automatically" was left off)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.ruta_visits, public.ruta_geo, public.ruta_store_meta, public.ruta_settings to authenticated;

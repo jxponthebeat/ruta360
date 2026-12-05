@@ -6,6 +6,7 @@
 
 /* ---------- constants ---------- */
 const BASE = window.RUTA_STORES || [];
+const PREGEO = window.RUTA_GEO || {};
 const META = window.RUTA_META || {};
 const CFG = window.RUTA_CONFIG || {};
 const BBOX = { s: 37.45, n: 38.33, w: -121.65, e: -120.85 };
@@ -61,7 +62,7 @@ const state = {
   geo: {}, meta: {}, visits: [], settings: { prices: {}, cycle: 15 },
   filters: { q: '', city: '', region: '', pri: new Set(), more: new Set(), sort: 'y' },
   route: ls.get('route', { ids: [], skipped: [], startMode: 'gps', mode: 'eff', tiers: 'all' }),
-  gps: null, sel: null, priSeg: 'all', heat: ls.get('heat', true), layer: 'dark',
+  gps: null, sel: null, priSeg: 'all', heat: ls.get('heat', true), layer: 'streets',
   sync: 'local', online: 1, zones: ls.get('zones', true), tableSort: { k: 'y', d: -1 },
 };
 state.prefs = ls.get('prefs', {});
@@ -95,6 +96,13 @@ function buildStores() {
   PRODUCTS = Object.entries(pt).sort((a, b) => b[1] - a[1]);
   TOP_PRODUCTS = PRODUCTS.slice(0, 6).map(x => x[0]);
   rankSpenders();
+}
+function mergePregeo() {   // locations found ahead of time by the GitHub Action; hand-placed pins always win
+  for (const [id, g] of Object.entries(PREGEO)) {
+    const cur = state.geo[id];
+    if (!g || g.q === 'failed') { if (!cur) state.geo[id] = g; continue; }
+    if (!cur || cur.q === 'failed' || (cur.src !== 'manual' && cur.q !== 'manual' && cur.q === 'street' && g.q === 'exact')) state.geo[id] = g;
+  }
 }
 function terrFor(c) { const s = BASE.find(x => x.c.toLowerCase() === String(c || '').toLowerCase()); return s ? s.t : 'Stockton Metro'; }
 function regionOf(s) {
@@ -321,6 +329,7 @@ const local = {
     state.geo = ls.get('geo', {});
     state.meta = ls.get('meta', {});
     state.settings = Object.assign({ prices: {}, cycle: 15 }, ls.get('settings', {}));
+    mergePregeo();
   },
   persist() { ls.set('visits', state.visits.slice(-5000)); ls.set('geo', state.geo); ls.set('meta', state.meta); ls.set('settings', state.settings); },
 };
@@ -347,6 +356,7 @@ let channels = [];
 async function startLive() {
   if (!sb || !sbUser) return;
   setSync('syncing');
+  if (!state.user.localId) state.user.localId = state.user.id;
   state.user.id = sbUser.id;
   if (!state.user.name && sbUser.user_metadata?.name) state.user.name = sbUser.user_metadata.name;
   if (!state.user.name) state.user.name = (sbUser.email || '').split('@')[0];
@@ -360,11 +370,15 @@ async function startLive() {
       sb.from('ruta_settings').select('*'),
     ]);
     for (const r of [v, g, m, s]) if (r.error) throw r.error;
+    const serverIds = new Set(v.data.map(x => x.id)), oldId = ls.get('user', {}).localId;
+    const pendingLocal = state.visits.filter(x => !serverIds.has(x.id) && !queue.some(q => q.row && q.row.id === x.id));
     state.visits = v.data;
+    for (const x of pendingLocal) { const row = Object.assign({}, x, { rep_id: sbUser.id }); state.visits.push(row); sb.from('ruta_visits').insert(row).then(r => { if (r.error) console.warn(r.error); }); }
     state.geo = Object.fromEntries(g.data.map(r => [r.store_id, { lat: r.lat, lng: r.lng, q: r.quality, src: r.source }]));
     state.meta = Object.fromEntries(m.data.map(r => [r.store_id, r.data || {}]));
     const st = Object.fromEntries(s.data.map(r => [r.key, r.value]));
     state.settings = Object.assign({ prices: {}, cycle: 15 }, st);
+    mergePregeo();
     local.persist();
     channels.forEach(ch => sb.removeChannel(ch)); channels = [];
     const ch = sb.channel('ruta-db')
@@ -442,51 +456,53 @@ const api = {
    ========================================================= */
 const geo = { running: false, paused: false, done: 0, total: 0 };
 const inBox = (lat, lng) => lat > BBOX.s && lat < BBOX.n && lng > BBOX.w && lng < BBOX.e;
-async function geocodeOne(s) {
+function geoTodo(retryFailed) { return STORES.filter(s => !state.geo[s.id] || (retryFailed && state.geo[s.id].q === 'failed')); }
+async function nomOne(s) {
   try {
     const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&street=${encodeURIComponent(s.g || s.a)}&city=${encodeURIComponent(s.c)}&state=California`;
     const r = await fetch(u, { headers: { 'Accept-Language': 'en' } });
-    if (r.ok) {
-      const j = await r.json(), h = j[0];
-      if (h) {
-        const lat = +h.lat, lng = +h.lon, rank = +h.place_rank || 0;
-        if (inBox(lat, lng) && rank >= 26) return { lat, lng, q: rank >= 30 ? 'exact' : 'street', src: 'nominatim' };
-      }
-    }
+    if (r.ok) { const h = (await r.json())[0]; if (h) { const lat = +h.lat, lng = +h.lon, rank = +h.place_rank || 0; if (inBox(lat, lng) && rank >= 26) return { lat, lng, q: rank >= 30 ? 'exact' : 'street', src: 'nominatim' }; } }
   } catch {}
-  try {
-    const u = `https://photon.komoot.io/api/?q=${encodeURIComponent(navAddr(s))}&limit=1&bbox=${BBOX.w},${BBOX.s},${BBOX.e},${BBOX.n}`;
-    const r = await fetch(u);
-    if (r.ok) {
-      const j = await r.json(), f = j.features && j.features[0];
-      if (f) {
-        const [lng, lat] = f.geometry.coordinates, ty = f.properties.type;
-        if (inBox(lat, lng) && (ty === 'house' || ty === 'street')) return { lat, lng, q: ty === 'house' ? 'exact' : 'street', src: 'photon' };
-      }
-    }
-  } catch {}
-  return { q: 'failed', src: 'none' };
+  return null;
 }
-function geoTodo(retryFailed) { return STORES.filter(s => !state.geo[s.id] || (retryFailed && state.geo[s.id].q === 'failed')); }
+async function photonOne(s, houseOnly) {
+  try {
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(navAddr(s))}&limit=1&bbox=${BBOX.w},${BBOX.s},${BBOX.e},${BBOX.n}`);
+    if (r.ok) { const f = (await r.json()).features?.[0]; if (f) { const [lng, lat] = f.geometry.coordinates, ty = f.properties.type; if (inBox(lat, lng) && (ty === 'house' || (!houseOnly && ty === 'street'))) return { lat, lng, q: ty === 'house' ? 'exact' : 'street', src: 'photon' }; } }
+  } catch {}
+  return null;
+}
 async function geoQueueStart(retryFailed) {
   if (geo.running || !navigator.onLine) return;
-  if (sb && !sbUser) return;                 // wait for sign-in so results are shared
   const lock = ls.get('geolock', 0);
   if (Date.now() - lock < 15000 && !retryFailed) { setTimeout(() => geoQueueStart(), 16000); return; }
-  let todo = geoTodo(retryFailed);
+  const todo = geoTodo(retryFailed);
   if (!todo.length) return;
   geo.running = true; geo.paused = false; geo.total = STORES.length; geo.done = STORES.length - todo.length;
   renderGeoBar();
-  for (const s of todo) {
-    if (geo.paused) break;
-    if (state.geo[s.id] && !retryFailed) { geo.done++; continue; }
-    ls.set('geolock', Date.now());
-    const g = await geocodeOne(s);
-    await api.saveGeo(s.id, g);
-    geo.done++;
-    renderGeoBar(); updateMarker(s.id); drawHeatSoon(); zonesSoon();
-    await new Promise(r => setTimeout(r, 1100));        // Nominatim policy: max 1 request / second
-  }
+  const front = todo.slice(), nomOnly = [], wait = ms => new Promise(r => setTimeout(r, ms));
+  const finish = async (s, g) => { await api.saveGeo(s.id, g); geo.done++; ls.set('geolock', Date.now()); renderGeoBar(); updateMarker(s.id); drawHeatSoon(); zonesSoon(); };
+  // Lane A: OpenStreetMap Nominatim, 1 request per second (its usage policy). Takes from the front, plus anything Photon couldn't pin exactly.
+  const laneA = (async () => {
+    while (!geo.paused) {
+      const s = nomOnly.shift() || front.shift(); if (!s) break;
+      let g = await nomOne(s);
+      if (!g) g = await photonOne(s, false);
+      await finish(s, g || { q: 'failed', src: 'none' });
+      await wait(1100);
+    }
+  })();
+  // Lane B: Photon (OpenStreetMap) in parallel from the back; keeps only house-exact hits, hands the rest to lane A.
+  const laneB = (async () => {
+    while (!geo.paused) {
+      const s = front.pop(); if (!s) break;
+      const g = await photonOne(s, true);
+      if (g) await finish(s, g); else nomOnly.push(s);
+      await wait(350);
+    }
+  })();
+  await Promise.all([laneA, laneB]);
+  if (nomOnly.length && !geo.paused) { geo.running = false; return geoQueueStart(); }
   geo.running = false; ls.set('geolock', 0);
   renderGeoBar();
   const failed = STORES.filter(s => state.geo[s.id]?.q === 'failed').length;
@@ -506,15 +522,36 @@ function renderGeoBar() {
    MAP — Leaflet, open-source tiles, red need-heat, $ and eye
    ========================================================= */
 let map, tiles, heat, markers = {}, routeLayer, meMarker, placing = null;
+const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+const IS_FILE = location.protocol === 'file:';     // OSM tile servers need a web address (Referer); opened as a file we use Esri
 const TILESETS = {
-  dark: ['https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'],
-  streets: ['https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'],
-  sat: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', 'Imagery &copy; Esri'],
+  streets: { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attr: OSM_ATTR, alt: 'streetsEsri' },
+  streetsEsri: { url: ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', attr: 'Tiles &copy; Esri' },
+  sat: { url: ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: 'Imagery &copy; Esri', ref: ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}' },
 };
+const OFFLINE_MAP = 'map/sanjoaquin.pmtiles';
+function tileGroup(k, onFail) {
+  if (k !== 'sat') k = 'streets';
+  if (state.offlineMap && k === 'streets' && window.protomapsL) {
+    const g = L.layerGroup();
+    g.addLayer(protomapsL.leafletLayer({ url: OFFLINE_MAP, flavor: 'light', lang: state.lang === 'es' ? 'es' : 'en', maxDataZoom: 15, maxZoom: 19, attribution: OSM_ATTR + ' &middot; <a href="https://protomaps.com">Protomaps</a>' }));
+    return g;
+  }
+  if (IS_FILE && TILESETS[k].alt) k = TILESETS[k].alt;
+  const T = TILESETS[k], g = L.layerGroup();
+  const base = L.tileLayer(T.url, { attribution: T.attr, maxZoom: 19, maxNativeZoom: T.max || 19, className: T.cls || '' });
+  let errs = 0, ok = 0;
+  base.on('tileload', () => { ok++; });
+  base.on('tileerror', () => { errs++; if (T.alt && onFail && errs >= 6 && ok === 0) { onFail(T.alt); onFail = null; } });
+  g.addLayer(base);
+  if (T.ref) g.addLayer(L.tileLayer(T.ref, { maxZoom: 19, maxNativeZoom: T.max || 19, opacity: .9 }));
+  return g;
+}
 function initMap() {
-  map = L.map('map', { zoomControl: false, preferCanvas: false, attributionControl: true, worldCopyJump: false }).setView(CENTER, 10);
+  map = L.map('map', { zoomControl: false, attributionControl: true, worldCopyJump: false }).setView(CENTER, 10);
   L.control.zoom({ position: 'bottomright' }).addTo(map);
-  setTiles(ls.get('layer', 'dark'));
+  setTiles(ls.get('layer', 'streets'));
   routeLayer = L.layerGroup().addTo(map);
   const zc = () => { map.getContainer().classList.toggle('zlow', map.getZoom() < 12); };
   map.on('zoomend', () => { zc(); drawZones(); }); zc();
@@ -529,11 +566,11 @@ function initMap() {
   });
 }
 function setTiles(k) {
+  if (k !== 'sat') k = 'streets';
   state.layer = k;
   if (tiles) map.removeLayer(tiles);
-  const [u, a] = TILESETS[k];
-  tiles = L.tileLayer(u, { attribution: a, maxZoom: 19, subdomains: k === 'streets' ? 'abc' : 'abcd', crossOrigin: true }).addTo(map);
-  tiles.bringToBack();
+  tiles = tileGroup(k, alt => { if (tiles) map.removeLayer(tiles); tiles = tileGroup(alt).addTo(map); tiles.eachLayer(l => l.bringToBack()); }).addTo(map);
+  tiles.eachLayer(l => l.bringToBack());
 }
 /* live close-up map of a store (street or satellite), used in the store card and Next Best Stop */
 const minis = {};
@@ -544,10 +581,7 @@ function miniMap(elId, id, opts = {}) {
   if (!c) { el.innerHTML = `<div class="mini-empty">${ICON.pin}<span>${t('noLocYet')}</span></div>`; return; }
   const mode = opts.mode || ls.get('miniMode', 'street');
   const m = L.map(el, { zoomControl: !opts.static, attributionControl: true, dragging: !opts.static, scrollWheelZoom: false, doubleClickZoom: !opts.static, touchZoom: !opts.static, boxZoom: false, keyboard: false, tap: false, zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }).setView(c, opts.zoom || 18);
-  if (mode === 'sat') {
-    L.tileLayer(TILESETS.sat[0], { attribution: TILESETS.sat[1], maxZoom: 19 }).addTo(m);
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, opacity: .9 }).addTo(m);
-  } else L.tileLayer(TILESETS.streets[0], { attribution: TILESETS.streets[1], maxZoom: 19, subdomains: 'abc' }).addTo(m);
+  let tg = tileGroup(mode === 'sat' ? 'sat' : 'streets', alt => { m.removeLayer(tg); tg = tileGroup(alt).addTo(m); }).addTo(m);
   L.marker(c, { icon: L.divIcon({ className: '', html: `<div class="mini-pin">${ICON.pin}</div>`, iconSize: [34, 40], iconAnchor: [17, 38] }) }).addTo(m);
   m.attributionControl.setPrefix(false);
   minis[elId] = m;
@@ -971,7 +1005,9 @@ function renderTeam() {
   const cyc = cycleDays();
   $('#prefsCard').innerHTML = `<div class="card-h"><h2>${t('prefs')}</h2></div>
     <label class="fld">${t('coverWindow')}<select id="cycleSel">${[7, 15, 21, 30].map(n => `<option value="${n}"${n === cyc ? ' selected' : ''}>${t('days', { n })}</option>`).join('')}</select></label>
-    <p class="hint">${t('cycleHint', { d: cyc })}</p>`;
+    <p class="hint">${t('cycleHint', { d: cyc })}</p>
+    <div class="qsec"><h3>${t('offlineMap')}</h3><p class="hint" id="offlineTxt" style="margin:0">…</p></div>`;
+  offlineMapStatus().then(st => { const el = $('#offlineTxt'); if (el) el.textContent = st.k === 'saved' ? t('offSaved', { mb: st.mb ?? '' }) : st.k === 'saving' ? t('offSaving') : t('offNone'); });
   // add store
   const cities = [...new Set(STORES.map(s => s.c))].sort();
   $('#addStoreCard').innerHTML = `<div class="card-h"><h2>${t('addStore')}</h2></div><form id="addForm">
@@ -1119,13 +1155,35 @@ function refresh() {
 }
 const refreshSoon = debounce(refresh, 250);
 
+/* ---------- horizontal scrollers: arrows, mouse wheel, drag, edge fades ---------- */
+function enhanceScroller(el) {
+  if (!el || el.dataset.hs) return; el.dataset.hs = '1';
+  const wrap = document.createElement('div');
+  wrap.className = 'hs' + (el.id === 'regionBar' ? ' hs-regions' : '');
+  el.parentNode.insertBefore(wrap, el);
+  const mk = dir => { const b = document.createElement('button'); b.type = 'button'; b.className = 'hs-btn hs-' + dir; b.setAttribute('aria-label', dir === 'l' ? 'Scroll left' : 'Scroll right'); b.innerHTML = `<svg viewBox="0 0 24 24"><path d="${dir === 'l' ? 'm15 5-7 7 7 7' : 'm9 5 7 7-7 7'}"/></svg>`; b.onclick = e => { e.stopPropagation(); el.scrollBy({ left: (dir === 'l' ? -1 : 1) * Math.max(160, el.clientWidth * .7), behavior: 'smooth' }); }; return b; };
+  wrap.append(mk('l'), el, mk('r'));
+  const upd = () => { const max = el.scrollWidth - el.clientWidth; wrap.classList.toggle('can-l', el.scrollLeft > 4); wrap.classList.toggle('can-r', el.scrollLeft < max - 4); };
+  el.addEventListener('scroll', upd, { passive: true });
+  el.addEventListener('wheel', e => { if (el.scrollWidth <= el.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return; el.scrollLeft += e.deltaY; e.preventDefault(); }, { passive: false });
+  let down = null, moved = false;
+  el.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; down = { x: e.clientX, l: el.scrollLeft }; moved = false; });
+  window.addEventListener('pointermove', e => { if (!down) return; const dx = e.clientX - down.x; if (Math.abs(dx) > 5) { moved = true; el.scrollLeft = down.l - dx; } });
+  window.addEventListener('pointerup', () => { down = null; });
+  el.addEventListener('click', e => { if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+  const hsRo = new ResizeObserver(upd); hsRo.observe(el);
+  const hsMo = new MutationObserver(() => requestAnimationFrame(upd)); hsMo.observe(el, { childList: true, subtree: true });
+  upd();
+}
+
 /* ---------- events ---------- */
 function bind() {
+  ['#regionBar', '#fPri', '#fMore', '#terrChips', '#cityChips', '#priSeg'].forEach(q => enhanceScroller($(q)));
   document.addEventListener('click', e => {
     const tgt = e.target;
     const tab = tgt.closest('[data-tab]'); if (tab) { closeSheet(); go(tab.dataset.tab); return; }
     const g2 = tgt.closest('[data-go]'); if (g2) { go(g2.dataset.go); return; }
-    const lang = tgt.closest('[data-lang]'); if (lang) { state.lang = lang.dataset.lang; ls.set('lang', state.lang); applyI18n(); renderFilters(); refresh(); go(state.tab); if (state.sel) openStore(state.sel); return; }
+    const lang = tgt.closest('[data-lang]'); if (lang) { state.lang = lang.dataset.lang; ls.set('lang', state.lang); applyI18n(); if (state.offlineMap) setTiles(state.layer); renderFilters(); refresh(); go(state.tab); if (state.sel) openStore(state.sel); return; }
     const rt = tgt.closest('[data-route]'); if (rt) { e.stopPropagation(); const id = rt.dataset.route; action(state.route.ids.includes(id) ? 'unroute' : 'route', id); return; }
     const act = tgt.closest('[data-act]'); if (act && !act.closest('.leaflet-popup')) { action(act.dataset.act, act.dataset.id); return; }
     const mm = tgt.closest('[data-mini]'); if (mm) { ls.set('miniMode', mm.dataset.mini); $$('[data-mini]').forEach(b => b.classList.toggle('on', b === mm)); if (state.sel) miniMap('sheetMini', state.sel); if (lastRoute?.order[0]) miniMap('nbsMini', lastRoute.order[0], { static: true, zoom: 17 }); return; }
@@ -1151,7 +1209,7 @@ function bind() {
   $('#locBtn').addEventListener('click', () => locate(ok => { if (ok) { map.setView([state.gps.lat, state.gps.lng], 14); refresh(); } }));
   $('#heatBtn').addEventListener('click', e => { state.heat = !state.heat; ls.set('heat', state.heat); e.currentTarget.classList.toggle('on', state.heat); e.currentTarget.setAttribute('aria-pressed', state.heat); drawHeat(); });
   $('#zoneBtn').addEventListener('click', e => { state.zones = !state.zones; ls.set('zones', state.zones); e.currentTarget.classList.toggle('on', state.zones); e.currentTarget.setAttribute('aria-pressed', state.zones); drawZones(); });
-  $('#layerBtn').addEventListener('click', () => { const order = ['dark', 'streets', 'sat']; const k = order[(order.indexOf(state.layer) + 1) % 3]; setTiles(k); ls.set('layer', k); toast(t('layer_' + k)); });
+  $('#layerBtn').addEventListener('click', () => { const k = state.layer === 'sat' ? 'streets' : 'sat'; setTiles(k); ls.set('layer', k); toast(t('layer_' + k)); });
   $('#fitBtn').addEventListener('click', () => fitStores());
   $('#legend').addEventListener('click', e => { if (e.target.closest('#legendBtn')) $('#legend').classList.toggle('min'); });
   $('#geoPause').addEventListener('click', () => { if (geo.running) { geo.paused = true; renderGeoBar(); } else { geo.paused = false; geoQueueStart(); } });
@@ -1218,6 +1276,22 @@ function bind() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshSoon(); });
 }
 
+/* ---------- offline map ---------- */
+async function probeOfflineMap() {
+  if (IS_FILE || !window.protomapsL) return false;
+  try {
+    const r = await fetch(OFFLINE_MAP, { headers: { Range: 'bytes=0-6' } });
+    if (!(r.ok || r.status === 206)) return false;
+    const txt = new TextDecoder().decode((await r.arrayBuffer()).slice(0, 7));
+    return txt === 'PMTiles';
+  } catch { return false; }
+}
+async function offlineMapStatus() {
+  if (!state.offlineMap) return { k: 'none' };
+  try { const c = await caches.open('ruta360-map-v1'); const hit = await c.match(OFFLINE_MAP); if (hit) { let n = +hit.headers.get('content-length') || 0; if (!n) n = (await hit.blob()).size; return { k: 'saved', mb: Math.max(1, Math.round(n / 1048576)) }; } } catch {}
+  return { k: 'saving' };
+}
+
 /* ---------- boot ---------- */
 function boot() {
   local.load();
@@ -1233,6 +1307,11 @@ function boot() {
   setTimeout(() => fitStores(), 200);
   if (state.route.startMode === 'gps' && state.route.ids.length) locate(() => renderRoute());
   initSupabase().then(() => { if (!sb) geoQueueStart(); });
+  probeOfflineMap().then(ok => {
+    state.offlineMap = ok;
+    if (ok) { setTiles(state.layer); if (state.sel) openStore(state.sel); if (state.tab === 'route') renderRoute(); navigator.serviceWorker?.controller?.postMessage('cache-map'); }
+    if (state.tab === 'team') renderTeam();
+  });
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 boot();
