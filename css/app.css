@@ -1068,3 +1068,10 @@ select{text-overflow:ellipsis}
 .rc-nogps .adm-line>span.gps-b{align-self:flex-start;white-space:nowrap;height:auto;padding:3px 9px;flex:none}
 .gps-b.proof{background:rgba(124,207,255,.15);color:#7ccfff}
 .ph-box.need{border-color:#ff3347;box-shadow:0 0 0 3px rgba(255,51,71,.25);animation:fbShake .5s}
+/* refresh button: only in Home Screen app mode */
+.app-refresh{width:36px;height:36px;border-radius:50%;border:1px solid var(--line2);background:rgba(255,255,255,.05);color:#fff;display:grid;place-items:center;flex:none}
+.app-refresh svg{width:18px;height:18px;stroke-width:2.2}
+.app-refresh:active{transform:scale(.92)}
+.app-refresh.spin svg{animation:arSpin .7s linear infinite}
+@keyframes arSpin{to{transform:rotate(360deg)}}
+@media (max-width:380px){.app-refresh{width:32px;height:32px}}

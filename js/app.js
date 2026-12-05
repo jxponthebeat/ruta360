@@ -1431,7 +1431,7 @@ setInterval(() => { presTrack(); if (!document.hidden) presSave(); }, 3 * 60000)
 function liveUsers() {
   const U = {}, now = Date.now(), today0 = new Date(new Date().toDateString()).getTime();
   const get = (id, name) => U[id] || (U[id] = { id, name: name || '—', online: false, active: false, seen: null, today: 0, cases: 0, last: null });
-  for (const [k, m] of Object.entries(state.meta)) if (k.startsWith('presence:') && m && m.id) { const u = get(m.id, m.name); u.seen = m.seen; if (m.name) u.name = m.name; }
+  for (const [k, m] of Object.entries(state.meta)) if (k.startsWith('presence:') && m && m.id && !m.deleted) { const u = get(m.id, m.name); u.seen = m.seen; if (m.name) u.name = m.name; }
   for (const [k, arr] of Object.entries(state.presence || {})) { const p = arr[arr.length - 1] || {}; const u = get(p.id || k, p.name); u.online = true; if (p.name) u.name = p.name; u.active = !!p.vis && now - (p.act || p.at || 0) < 10 * 60000; u.tab = p.tab; u.seen = new Date(Math.max(+new Date(u.seen || 0), p.at || 0)).toISOString(); }
   state.visits.forEach(v => { if (!v.rep_id || isRecheck(v)) return; const u = get(v.rep_id, v.rep_name); const ts = new Date(v.created_at).getTime();
     if (!u.last || v.created_at > u.last.created_at) u.last = v;
@@ -1452,7 +1452,7 @@ function renderLive() {
       <div class="lu-main"><b>${nameHtml(u.name, true, u.id)}</b><span class="lu-st">${t('lu_' + u.st)}${u.st === 'offline' || u.st === 'away' ? (u.seen ? ' · ' + t('luSeen', { w: ago(u.seen) }) : '') : ''}</span>
         ${u.last ? `<span class="muted lu-last" data-open="${u.last.store_id}">${t('luLast')}: ${esc(outcomeLabel(u.last))} · ${esc(BYID[u.last.store_id]?.n || '')} · ${ago(u.last.created_at)}${u.last.cases ? ' · ' + fmtC(u.last.cases) + ' ' + t('casesWord') : ''}</span>${actDetail(u.last) ? `<span class="wk-det lu-det">${actDetail(u.last)}</span>` : ''}${gpsBadge(u.last) ? `<span>${gpsBadge(u.last)}</span>` : ''}` : ''}</div>
       <div class="lu-today"><b class="num">${u.today}</b><span>${t('luVisits')}</span>${u.cases ? `<small>${fmtC(u.cases)} ${t('casesWord')}</small>` : ''}${canAdmin() && u.id !== state.user.id ? `<button type="button" class="lu-rm" data-lurm="${esc(u.id)}" data-luname="${esc(u.name)}" aria-label="${t('luRm')}">${ICON.trash}${t('luRmShort')}</button>` : ''}</div></div>`).join('') : `<div class="empty-st">${t('luEmpty')}</div>`}</div>
-    ${(() => { const H = Object.entries(state.settings.hiddenUsers || {}); return canAdmin() && H.length ? `<details class="lu-hidden"><summary>${t('luHiddenT', { n: H.length })}</summary>${H.map(([id, h]) => `<div class="adm-line"><span><b>${esc(h.name || '—')}</b><small>${t('luHiddenBy', { r: esc(h.by || '—'), w: ago(h.at) })}</small></span><span class="btn-row" style="margin:0;flex-wrap:nowrap">${state.visits.some(v => (v.rep_id || v.rep_name) === id) ? `<button type="button" class="btn sm ghost" data-luwipe="${esc(id)}" data-luname="${esc(h.name || '')}">${ICON.trash}${t('luWipeBtn')}</button>` : ''}<button type="button" class="btn sm" data-lurestore="${esc(id)}">${t('luRestore')}</button></span></div>`).join('')}</details>` : ''; })()}`;
+    ${(() => { const H = Object.entries(state.settings.hiddenUsers || {}).filter(([, h]) => !h.gone); return canAdmin() && H.length ? `<details class="lu-hidden"><summary>${t('luHiddenT', { n: H.length })}</summary>${H.map(([id, h]) => `<div class="adm-line"><span><b>${esc(h.name || '—')}</b><small>${t('luHiddenBy', { r: esc(h.by || '—'), w: ago(h.at) })}</small></span><span class="btn-row" style="margin:0;flex-wrap:nowrap">${state.visits.some(v => (v.rep_id || v.rep_name) === id) ? `<button type="button" class="btn sm ghost" data-luwipe="${esc(id)}" data-luname="${esc(h.name || '')}">${ICON.trash}${t('luWipeBtn')}</button>` : ''}<button type="button" class="btn sm" data-lurestore="${esc(id)}">${t('luRestore')}</button><button type="button" class="btn sm danger" data-lugone="${esc(id)}" data-luname="${esc(h.name || '')}">${ICON.trash}${t('luGone')}</button></span></div>`).join('')}</details>` : ''; })()}`;
 }
 
 /* ---------- remove a user from Live users (bosses/dev), two confirmations, logged, can be restored */
@@ -1485,6 +1485,24 @@ function removeUserModal(id, name, wipeOnly) {
     };
   };
   step1(); $('#modal').hidden = false;
+}
+
+function forgetUserModal(id, name) {
+  if (!canAdmin()) return;
+  $('#modalCard').innerHTML = `<div class="lu-final">${ICON.trash}</div><h2 style="text-align:center">${t('luGoneT', { n: esc(name) })}</h2>
+    <p class="hint" style="text-align:center">${t('luGoneInfo', { n: esc(name) })}</p>
+    <label class="chk"><input type="checkbox" id="lgSure"> <span>${t('luGoneSure')}</span></label>
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn ghost" id="lgC">${t('cancel')}</button><button type="button" class="btn danger" id="lgGo" style="flex:1" disabled>${ICON.trash}${t('luGone')}</button></div>`;
+  $('#modal').hidden = false;
+  $('#lgSure').onchange = e => { $('#lgGo').disabled = !e.target.checked; };
+  $('#lgC').onclick = () => { $('#modal').hidden = true; };
+  $('#lgGo').onclick = async () => {
+    const H = Object.assign({}, state.settings.hiddenUsers || {});
+    H[id] = Object.assign({}, H[id] || {}, { gone: true, goneAt: new Date().toISOString(), goneBy: myName() });   // stays hidden everywhere, no longer listed
+    await api.saveSetting('hiddenUsers', H);
+    if (state.meta['presence:' + id]) await api.saveMeta('presence:' + id, { presence: false, deleted: true });
+    $('#modal').hidden = true; renderAdmin(); toast(t('luGoneDone', { n: name }));
+  };
 }
 async function restoreUser(id) {
   const H = Object.assign({}, state.settings.hiddenUsers || {}); delete H[id];
@@ -2390,6 +2408,20 @@ function iosInstallPrompt(force) {
   };
   box.addEventListener('click', e => { const l = e.target.closest('[data-ioslang]'); if (l) { state.lang = l.dataset.ioslang; ls.set('lang', state.lang); applyI18n(); draw(); } });
   document.body.appendChild(box); draw();
+}
+
+/* ---------- refresh button for Home Screen apps (iPhone/Android standalone mode has no browser refresh) */
+function setupAppRefresh() {
+  const b = $('#appRefresh'); if (!b) return;
+  const show = () => { b.hidden = !isStandalone(); };
+  show(); matchMedia('(display-mode: standalone)').addEventListener?.('change', show);
+  b.addEventListener('click', async () => {
+    if (b.classList.contains('spin')) return;
+    b.classList.add('spin');
+    try { const reg = await navigator.serviceWorker?.getRegistration(); if (reg) { await reg.update(); if (reg.waiting) reg.waiting.postMessage('skipWaiting'); } } catch {}
+    try { if (sb) await Promise.race([sb.auth.getSession(), new Promise(r => setTimeout(r, 1500))]); } catch {}
+    setTimeout(() => location.reload(), 350);   // a refresh keeps the tab you're on
+  });
 }
 
 /* ---------- team roles: bosses/admins and dev get a shine on their name; employees stay plain white ---------- */
@@ -3336,6 +3368,7 @@ function enhanceScroller(el) {
 function bind() {
   $('#wx').addEventListener('click', () => { const p = $('#wxPop'); p.hidden = !p.hidden; if (!p.hidden) { renderWxPop(); if (Date.now() - (wx.data?.at || 0) > 15 * 60000) loadWeather(true); } });
   document.addEventListener('click', e => { const p = $('#wxPop'); if (!p.hidden && !e.target.closest('#wxPop,#wx')) p.hidden = true; });
+  setupAppRefresh();
   setTimeout(() => iosInstallPrompt(false), 1200);
   renderWeather(); loadWeather(); setInterval(() => { if (!document.hidden) loadWeather(); }, 15 * 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWeather(); });
@@ -3362,6 +3395,7 @@ function bind() {
     const hb = tgt.closest('[data-hist]'); if (hb) { const d = new Date(new Date(histFrom).getTime() - +hb.dataset.hist * DAY).toISOString(); loadHistory(d).then(ok => ok && renderAdmin()); return; }
     const lur = tgt.closest('[data-lurm]'); if (lur) { removeUserModal(lur.dataset.lurm, lur.dataset.luname); return; }
     const luw = tgt.closest('[data-luwipe]'); if (luw) { removeUserModal(luw.dataset.luwipe, luw.dataset.luname, true); return; }
+    const lug = tgt.closest('[data-lugone]'); if (lug) { forgetUserModal(lug.dataset.lugone, lug.dataset.luname); return; }
     const lus = tgt.closest('[data-lurestore]'); if (lus) { restoreUser(lus.dataset.lurestore); return; }
     const gpb = tgt.closest('[data-gps]'); if (gpb) { gpsDecide(gpb.dataset.v, gpb.dataset.gps); return; }
     const rmb = tgt.closest('[data-rm]'); if (rmb) { removeEntryModal(rmb.dataset.rm); return; }
@@ -3445,6 +3479,7 @@ function bind() {
       const { error } = await sb.auth.signInWithPassword({ email: $('#pEmail').value.trim(), password: $('#pPass').value });
       btn.disabled = false;
       if (error) toast(/invalid/i.test(error.message) ? t('badLogin') : error.message);
+      else { closeSheet(); $('#modal').hidden = true; go('map'); window.scrollTo(0, 0); toast(t('signedInWelcome')); }
     }
     if (f.id === 'addForm') {
       const id = 'new-' + uid().slice(0, 8), c = $('#aCity').value.trim();
