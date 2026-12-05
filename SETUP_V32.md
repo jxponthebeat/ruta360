@@ -30,9 +30,12 @@ Supabase → **Edge Functions** → **Secrets** (or Project Settings → Edge Fu
 | `ADMIN_EMAILS` | `jesse@cejasmicheladas.com,genesis@cejasmicheladas.com,eztv209@gmail.com` |
 
 ### 3c. Connect it to the database
-1. Supabase → **Database** → **Webhooks** → **Create a new hook** (enable webhooks if asked).
-2. Name: `ruta_notify`. Table: `ruta_store_meta`. Events: **Insert** and **Update**.
-3. Type: **Supabase Edge Functions** → pick `notify`. Method POST. Save.
+1. Supabase left sidebar → **Integrations** (the four-squares icon) → **Database Webhooks**.
+2. If you see **Enable webhooks**, click it (one time only).
+3. Open the **Webhooks** tab → **Create a new hook**.
+4. Name: `ruta_notify`. Table: `ruta_store_meta`. Events: **Insert** and **Update**.
+5. Type of webhook: **Supabase Edge Functions** → pick `notify`. Method POST.
+6. Under HTTP Headers, if there's an **Add secret key** (or auth header) option, click it. Then **Create webhook**.
 
 ### 3d. Turn it on for each phone
 - Each person: open Ruta360 → **Team** → **Notifications on this phone** → **Turn on notifications** → Allow.

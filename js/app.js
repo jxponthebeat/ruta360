@@ -554,7 +554,8 @@ const api = {
    ========================================================= */
 const geo = { running: false, paused: false, done: 0, total: 0 };
 const inBox = (lat, lng) => lat > BBOX.s && lat < BBOX.n && lng > BBOX.w && lng < BBOX.e;
-function geoTodo(retryFailed) { return STORES.filter(s => !state.geo[s.id] || (retryFailed && state.geo[s.id].q === 'failed')); }
+const ADDR_FIXED = new Set(["1119755018", "6f19fb7474", "2e99951874", "26d6595427", "268f5f3cb1", "749eda290a"]);   // addresses corrected Dec 2026: look them up again
+function geoTodo(retryFailed) { return STORES.filter(s => !state.geo[s.id] || (state.geo[s.id].q === 'failed' && (retryFailed || ADDR_FIXED.has(s.id)))); }
 async function nomOne(s) {
   try {
     const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&street=${encodeURIComponent(s.g || s.a)}&city=${encodeURIComponent(s.c)}&state=California`;
@@ -1071,7 +1072,7 @@ function renderAdmin() {
     + K(pl.length, t('admNew'), 'good') + K((byKind.checkin || 0) + (byKind.lead || 0), t('admChecks'), '', `${byKind.checkin || 0} ${t('kCheckin').toLowerCase()} · ${byKind.lead || 0} ${t('kLead').toLowerCase()}`)
     + K(byKind.swap || 0, t('kSwap')) + K(uq.length, t('kUnsureShort'), uq.length ? 'hot' : '')
     + (() => { const r = V.map(v => actOf(v)?.rating).filter(Boolean), a = r.length ? r.reduce((x, y) => x + y, 0) / r.length : 0, lo = fbOpen().length; return K(r.length ? a.toFixed(1) + '★' : '—', t('fbAvgK'), lo ? 'hot' : r.length ? 'good' : '', lo ? t('fbOpenK', { n: lo }) : r.length ? t('fbCount', { n: r.length }) : ''); })();
-  renderMistakes(); renderGps(); renderPulse(); renderLive(); renderBoard(V); renderFeedback(V); renderPhotos(V); renderUnsure(); renderSales(V); renderExpired(V); renderPlacements(pl); renderChecks(V); renderWork(); renderPacks();
+  renderMistakes(); renderGps(); renderPulse(); renderLive(); renderBoard(V); renderFeedback(V); renderPhotos(V); renderUnsure(); renderSales(V); renderQb(); renderPrices(); renderAdmSettings(); renderExpired(V); renderPlacements(pl); renderChecks(V); renderWork(); renderPacks();
 }
 /* ---------- admin live pulse: animated income chart, growth vs previous period, product mix */
 let pulseSig = '';
@@ -2028,9 +2029,58 @@ async function renderPushUi() {
   const el = $('#pushBox'); if (!el) return;
   const st = await pushState();
   el.innerHTML = `<div class="push-h">${ICON.bell}<b>${t('pushT')}</b><span class="badge ${st === 'on' ? 'ok' : ''}">${t('push_' + st)}</span></div>
-    <p class="hint" style="margin:6px 0 8px">${st === 'ioshome' ? t('pushIos') : st === 'blocked' ? t('pushBlockedH') : st === 'unsupported' ? t('pushUnsup') : t('pushH')}</p>
+    ${st === 'ioshome' ? `<button type="button" class="btn sm primary" id="iosHowBtn" style="margin:6px 0 4px">${ADDHOME_IC}${t('iosHow')}</button>` : ''}<p class="hint" style="margin:6px 0 8px">${st === 'ioshome' ? t('pushIos') : st === 'blocked' ? t('pushBlockedH') : st === 'unsupported' ? t('pushUnsup') : t('pushH')}</p>
     ${st === 'off' ? `<button type="button" class="btn sm primary" id="pushOnBtn">${ICON.bell}${t('pushEnable')}</button>` : st === 'on' ? `<div class="btn-row"><button type="button" class="btn sm" id="pushTestBtn">${t('pushTest')}</button><button type="button" class="btn sm ghost" id="pushOffBtn">${t('pushDisable')}</button></div>` : ''}`;
+  $('#iosHowBtn')?.addEventListener('click', () => iosInstallPrompt(true));
   $('#pushOnBtn')?.addEventListener('click', pushEnable); $('#pushOffBtn')?.addEventListener('click', pushDisable); $('#pushTestBtn')?.addEventListener('click', pushTest);
+}
+
+function renderPrices() {
+  if (!$('#pricesCard')) return;
+  $('#pricesCard').innerHTML = `<div class="card-h"><h2>${t('prices')}</h2><span class="muted">${t('pricesSet', { n: PRODUCTS.filter(([p]) => priceOf(p) != null).length, t: PRODUCTS.length })}</span></div><p class="hint">${t('pricesHint')} ${t('pricesSync')}</p>
+    <details class="qb-set"><summary>${t('pastePrices')}</summary><p class="hint">${t('pasteHint')}</p><textarea id="pricePaste" placeholder="Original Michelada Mix, 24.00&#10;Mango Michelada Cup, 18.50"></textarea><div class="btn-row" style="margin-top:8px"><button type="button" class="btn sm primary" id="priceImport">${t('pasteApply')}</button></div></details>
+    <div class="price-grid">${PRODUCTS.map(([p]) => `<label>${esc(p)}<input type="number" inputmode="decimal" min="0" step="0.01" placeholder="$ / case" data-price="${esc(p)}" value="${priceOf(p) ?? ''}"></label>`).join('')}</div>`;
+}
+function renderAdmSettings() {
+  const el = $('#admSetCard'); if (!el) return;
+  const cyc = cycleDays();
+  el.innerHTML = `<div class="card-h"><h2>${ICON.check}<span>${t('admSetT')}</span></h2></div>
+    <label class="fld">${t('coverWindow')}<select id="cycleSel">${[7, 10, 15, 21, 30, 45, 60].map(n => `<option value="${n}"${n === cyc ? ' selected' : ''}>${t('days', { n })}</option>`).join('')}</select></label>
+    <p class="hint" style="margin:0">${t('cycleHint', { d: cyc })}</p>`;
+}
+
+/* ---------- iPhone / iPad: install prompt. Shown only on iOS when the app runs in the browser instead of from the Home Screen,
+   because Apple only allows notifications (and full-screen mode) for Home Screen apps. Never shown on PC or Android. */
+const SHARE_IC = '<svg viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg>';
+const ADDHOME_IC = '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/></svg>';
+function iosInstallPrompt(force) {
+  if (!isIOS() || isStandalone()) return;
+  if (!force && Date.now() - +ls.get('iosLater', 0) < 6 * 3600000) return;   // "not now" snoozes for 6 hours
+  if ($('#iosSheet')) return;
+  const ipad = /ipad/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const other = /crios|fxios|edgios/i.test(navigator.userAgent);   // Chrome / Firefox / Edge on iPhone
+  const box = document.createElement('div'); box.id = 'iosSheet'; box.className = 'ios-wrap' + (ipad ? ' ipad' : '');
+  const draw = () => {
+    box.innerHTML = `<div class="ios-sheet" role="dialog" aria-modal="true" aria-labelledby="iosT">
+      <div class="ios-lang"><button type="button" data-ioslang="en" class="${state.lang === 'en' ? 'on' : ''}">EN</button><button type="button" data-ioslang="es" class="${state.lang === 'es' ? 'on' : ''}">ES</button></div>
+      <img class="ios-app" src="icons/apple-touch-icon.png" alt="Ruta360" width="72" height="72">
+      <h2 id="iosT">${t('iosT')}</h2>
+      <p class="ios-sub">${t('iosSub')}</p>
+      <ol class="ios-steps">
+        <li><span class="ios-n">1</span><span class="ios-ic">${SHARE_IC}</span><span>${other ? t('iosS1o') : ipad ? t('iosS1p') : t('iosS1')}</span></li>
+        <li><span class="ios-n">2</span><span class="ios-ic">${ADDHOME_IC}</span><span>${t('iosS2')}</span></li>
+        <li><span class="ios-n">3</span><span class="ios-ic ios-ic-app"><img src="icons/apple-touch-icon.png" alt=""></span><span>${t('iosS3')}</span></li>
+      </ol>
+      <div class="ios-why">${ICON.bell}<span>${t('iosWhy')}</span></div>
+      <button type="button" class="btn primary ios-done" id="iosDone">${t('iosDone')}</button>
+      <button type="button" class="ios-later" id="iosLater">${t('iosLater')}</button>
+    </div>
+    <div class="ios-arrow" aria-hidden="true">${SHARE_IC}<i></i></div>`;
+    $('#iosDone').onclick = () => { box.classList.add('ios-out'); setTimeout(() => box.remove(), 250); toast(t('iosDoneT')); };
+    $('#iosLater').onclick = () => { ls.set('iosLater', Date.now()); box.classList.add('ios-out'); setTimeout(() => box.remove(), 250); };
+  };
+  box.addEventListener('click', e => { const l = e.target.closest('[data-ioslang]'); if (l) { state.lang = l.dataset.ioslang; ls.set('lang', state.lang); applyI18n(); draw(); } });
+  document.body.appendChild(box); draw();
 }
 
 /* ---------- team roles: bosses/admins and dev get a shine on their name; employees stay plain white ---------- */
@@ -2069,7 +2119,9 @@ function qbCustomerNames() {
 }
 const qbItemName = p => skuName(p).replace(/[:\t"]/g, ' ').slice(0, QB_ITEM_MAX).trim();
 const qbSettings = () => Object.assign({ ar: 'Accounts Receivable', income: 'Sales', next: 1001, terms: 'Net 30', itemType: 'Non-inventory Part' }, state.settings.qb || {});
-function monthList() { const out = [], d = new Date(); d.setDate(1); for (let i = 0; i < 12; i++) { out.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); d.setMonth(d.getMonth() - 1); } return out; }
+const QB_YEARS = [2026, 2027, 2028, 2029];
+const curMonth = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+function monthList() { const out = []; for (const y of QB_YEARS.slice().reverse()) for (let m = 12; m >= 1; m--) out.push(y + '-' + String(m).padStart(2, '0')); const c = curMonth(); if (!out.includes(c)) out.unshift(c); return out; }
 const monthLabel = m => { const [y, mo] = m.split('-'); return new Date(+y, +mo - 1, 1).toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'long', year: 'numeric' }); };
 function analyzeMonth(m) {
   const [y, mo] = m.split('-').map(Number), start = new Date(y, mo - 1, 1), end = new Date(y, mo, 1);
@@ -2144,11 +2196,11 @@ function qbDetailCsv(A) {
 }
 function renderQb() {
   const el = $('#qbCard'); if (!el) return;
-  const months = monthList(), m = el.dataset.month && months.includes(el.dataset.month) ? el.dataset.month : months[0];
+  const months = monthList(), m = el.dataset.month && months.includes(el.dataset.month) ? el.dataset.month : curMonth();
   el.dataset.month = m;
   const A = analyzeMonth(m), q = qbSettings();
   const top = (obj, f) => Object.entries(obj).sort((a, b) => b[1].amt - a[1].amt || b[1].cases - a[1].cases).slice(0, 8).map(f).join('');
-  el.innerHTML = `<div class="card-h"><h2>${ICON.file}${t('qbTitle')}</h2><select id="qbMonth" style="width:auto;min-height:38px">${months.map(x => `<option value="${x}"${x === m ? ' selected' : ''}>${esc(monthLabel(x))}</option>`).join('')}</select></div>
+  el.innerHTML = `<div class="card-h"><h2>${ICON.file}${t('qbTitle')}</h2><select id="qbMonth" style="width:auto;min-height:38px">${[...new Set(months.map(x => x.slice(0, 4)))].map(y => `<optgroup label="${y}">${months.filter(x => x.startsWith(y)).map(x => `<option value="${x}"${x === m ? ' selected' : ''}>${esc(monthLabel(x))}${x > curMonth() ? ' ·' : ''}</option>`).join('')}</optgroup>`).join('')}</select></div>
     <p class="hint">${t('qbIntro')}</p>
     <div class="qb-kpis"><div><b class="num">${A.invoiced.length}</b><span>${t('qbInvoices')}</span></div><div><b class="num">${fmtC(A.cases)}</b><span>${t('casesWord')}</span></div><div><b class="num">${fmtMoney2(A.total)}</b><span>${t('qbTotal')}</span></div><div><b class="num">${Object.keys(A.byCust).length}</b><span>${t('qbCustomers')}</span></div></div>
     <div class="qb-check">
@@ -2514,7 +2566,7 @@ function renderRevenue() {
   const zero = VIEW().filter(s => s.y <= 2).sort((a, b) => a.y - b.y);
   $('#zeroLow').innerHTML = zero.slice(0, 40).map(s => rowHtml(s, { sub: `${esc(s.c)} · ${s.y <= 0 ? t('opp') : t('low')}` })).join('');
   renderTable();
-  const qbb = $('#qbJump'); if (qbb) { const A = analyzeMonth(monthList()[0]); qbb.innerHTML = `<div><b>${t('qbTitle')}</b><small>${t('qbJumpSub', { n: A.invoiced.length, a: fmtMoney2(A.total) })}</small></div><button type="button" class="btn primary" id="qbGo">${ICON.file}${t('qbAnalyze')}</button>`; }
+  const qbb = $('#qbJump'); if (qbb) qbb.hidden = !canAdmin(); if (qbb && canAdmin()) { const A = analyzeMonth(curMonth()); qbb.innerHTML = `<div><b>${t('qbTitle')}</b><small>${t('qbJumpSub', { n: A.invoiced.length, a: fmtMoney2(A.total) })}</small></div><button type="button" class="btn primary" id="qbGo">${ICON.file}${t('qbAnalyze')}</button>`; }
 }
 function renderTable() {
   const k = state.tableSort.k, d = state.tableSort.d;
@@ -2579,8 +2631,6 @@ function renderTeam() {
   // prefs
   const cyc = cycleDays();
   $('#prefsCard').innerHTML = `<div class="card-h"><h2>${t('prefs')}</h2></div>
-    <label class="fld">${t('coverWindow')}<select id="cycleSel">${[7, 15, 21, 30].map(n => `<option value="${n}"${n === cyc ? ' selected' : ''}>${t('days', { n })}</option>`).join('')}</select></label>
-    <p class="hint">${t('cycleHint', { d: cyc })}</p>
     <div class="push-box" id="pushBox"></div>
     <label class="chk" style="margin-bottom:8px"><input type="checkbox" id="soundOn"${SFX.on() ? ' checked' : ''}> <span>${t('soundOn')}</span></label>
     <div class="btn-row" style="margin-bottom:6px"><button type="button" class="btn sm" data-sfx="complete">${t('sfxComplete')}</button><button type="button" class="btn sm" data-sfx="chat">${t('sfxChat')}</button><button type="button" class="btn sm" data-sfx="chat-boss">Jesse</button><button type="button" class="btn sm" data-sfx="chat-bossb">Genesis</button><button type="button" class="btn sm" data-sfx="chat-dev">Juan</button></div>
@@ -2594,10 +2644,6 @@ function renderTeam() {
     <label class="fld">${t('address')}<input type="text" id="aAddr" required maxlength="120" autocomplete="street-address"></label>
     <label class="fld">${t('city')}<input type="text" id="aCity" required list="cityList" maxlength="40"><datalist id="cityList">${cities.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
     <button class="btn primary" type="submit">${t('add')}</button></form>`;
-  // prices
-  $('#pricesCard').innerHTML = `<div class="card-h"><h2>${t('prices')}</h2><span class="muted">${t('pricesSet', { n: PRODUCTS.filter(([p]) => priceOf(p) != null).length, t: PRODUCTS.length })}</span></div><p class="hint">${t('pricesHint')} ${t('pricesSync')}</p>
-    <details class="qb-set"><summary>${t('pastePrices')}</summary><p class="hint">${t('pasteHint')}</p><textarea id="pricePaste" placeholder="Original Michelada Mix, 24.00&#10;Mango Michelada Cup, 18.50"></textarea><div class="btn-row" style="margin-top:8px"><button type="button" class="btn sm primary" id="priceImport">${t('pasteApply')}</button></div></details>
-    <div class="price-grid">${PRODUCTS.map(([p]) => `<label>${esc(p)}<input type="number" inputmode="decimal" min="0" step="0.01" placeholder="$ / case" data-price="${esc(p)}" value="${priceOf(p) ?? ''}"></label>`).join('')}</div>`;
   renderQuality();
 }
 function renderQuality() {
@@ -2919,7 +2965,7 @@ function go(tab) {
   if (tab === 'priority') renderPriority();
   if (tab === 'chains') renderChains();
   if (tab === 'revenue') renderRevenue();
-  if (tab === 'team') { renderTeam(); renderChat(); renderQb(); renderContacts(); }
+  if (tab === 'team') { renderTeam(); renderChat(); renderContacts(); }
   if (tab === 'admin') renderAdmin();
   renderChatBadge(); renderAdminNav(); presTrack();
 }
@@ -2967,6 +3013,7 @@ function enhanceScroller(el) {
 function bind() {
   $('#wx').addEventListener('click', () => { const p = $('#wxPop'); p.hidden = !p.hidden; if (!p.hidden) { renderWxPop(); if (Date.now() - (wx.data?.at || 0) > 15 * 60000) loadWeather(true); } });
   document.addEventListener('click', e => { const p = $('#wxPop'); if (!p.hidden && !e.target.closest('#wxPop,#wx')) p.hidden = true; });
+  setTimeout(() => iosInstallPrompt(false), 1200);
   renderWeather(); loadWeather(); setInterval(() => { if (!document.hidden) loadWeather(); }, 15 * 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWeather(); });
   // keep the app UI from zooming on phones; pinch-zoom still works inside the maps
@@ -3001,7 +3048,7 @@ function bind() {
     const uq = tgt.closest('[data-uq]'); if (uq) { unsureAct(uq.dataset.uq, uq.dataset.v); return; }
     const sfx = tgt.closest('[data-sfx]'); if (sfx) { SFX.play(sfx.dataset.sfx); if (sfx.dataset.sfx === 'complete') celebrate(); return; }
     const qd = tgt.closest('[data-qbdl]'); if (qd) { qbAction(qd.dataset.qbdl); return; }
-    if (tgt.closest('#qbGo')) { go('team'); setTimeout(() => $('#qbCard')?.scrollIntoView({ behavior: 'smooth' }), 120); return; }
+    if (tgt.closest('#qbGo')) { go('admin'); setTimeout(() => $('#qbCard')?.scrollIntoView({ behavior: 'smooth' }), 150); return; }
     const dm = tgt.closest('[data-delmsg]'); if (dm) { api.saveMeta(dm.dataset.delmsg, { deleted: true }).then(renderChat); return; }
     const cty = tgt.closest('[data-county]'); if (cty) { setCounty(cty.dataset.county); return; }
     if (tgt.closest('#actClear')) { clearActivityModal(); return; }
@@ -3084,14 +3131,14 @@ function bind() {
     if (e.target.id === 'sOut') { await sb.auth.signOut(); renderTeam(); }
     if (e.target.id === 'sDisc') { ls.set('sync', null); location.reload(); }
     if (e.target.id === 'retryGeo') geoQueueStart(true);
-    if (e.target.id === 'priceImport') { const r = importPrices($('#pricePaste').value); if (!r.n) { toast(t('pasteNone')); return; } await api.saveSetting('prices', r.prices); rankSpenders(); renderTeam(); qbSoon(); toast(t('pasteDone', { n: r.n }) + (r.miss.length ? ' · ' + t('pasteMiss', { list: r.miss.slice(0, 4).join(', ') }) : '')); }
+    if (e.target.id === 'priceImport') { const r = importPrices($('#pricePaste').value); if (!r.n) { toast(t('pasteNone')); return; } await api.saveSetting('prices', r.prices); rankSpenders(); bump(); renderPrices(); qbSoon(); if (state.tab === 'admin') renderAdmin(); toast(t('pasteDone', { n: r.n }) + (r.miss.length ? ' · ' + t('pasteMiss', { list: r.miss.slice(0, 4).join(', ') }) : '')); }
   });
   document.addEventListener('change', e => {
     if (e.target.dataset && e.target.dataset.pack != null) { const pk = Object.assign({}, state.settings.packs || {}); const n = Math.round(+e.target.value); if (n > 0) pk[e.target.dataset.pack] = n; else delete pk[e.target.dataset.pack]; api.saveSetting('packs', pk).then(() => { bump(); toast(t('saved')); }); return; }
     if (e.target.id === 'soundOn') { ls.set('sound', e.target.checked); if (e.target.checked) SFX.play('team-complete'); return; }
     if (e.target.id === 'qbMonth') { $('#qbCard').dataset.month = e.target.value; const [yy, mm] = e.target.value.split('-').map(Number), st = new Date(yy, mm - 1, 1).toISOString(); if (histFrom && st < histFrom) loadHistory(st).then(renderQb); renderQb(); return; }
     if (e.target.dataset.qb) { const q = qbSettings(); q[e.target.dataset.qb] = e.target.dataset.qb === 'next' ? +e.target.value : e.target.value.trim(); api.saveSetting('qb', q).then(() => { toast(t('saved')); qbSoon(); }); return; }
-    if (e.target.id === 'cycleSel') { api.saveSetting('cycle', +e.target.value); refresh(); renderTeam(); }
+    if (e.target.id === 'cycleSel') { if (!canAdmin()) return; api.saveSetting('cycle', +e.target.value).then(() => { bump(); refresh(); renderAdmSettings(); toast(t('saved')); }); return; }
     if (e.target.dataset.price != null) {
       const prices = Object.assign({}, state.settings.prices); const v = e.target.value.trim();
       if (v === '') delete prices[e.target.dataset.price]; else prices[e.target.dataset.price] = +v;

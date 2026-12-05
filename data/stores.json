@@ -2,8 +2,8 @@
  {
   "id": "1119755018",
   "n": "A M Market",
-  "a": "4579 N Hwy 99",
-  "g": "4579 N Hwy 99",
+  "a": "21050 N 99 Frontage Rd",
+  "g": "21050 N 99 Frontage Rd",
   "c": "Acampo",
   "t": "San Joaquin",
   "k": "sj",
@@ -83,8 +83,8 @@
  {
   "id": "6f19fb7474",
   "n": "Jahant Food N Fuel",
-  "a": "24323 N Hwy 99",
-  "g": "24323 N Hwy 99",
+  "a": "24323 CA-99",
+  "g": "24323 CA-99",
   "c": "Acampo",
   "t": "San Joaquin",
   "k": "sj",
@@ -1562,8 +1562,8 @@
  {
   "id": "2e99951874",
   "n": "Lakewood Liquors",
-  "a": "215 Lakewood Mall",
-  "g": "215 Lakewood Mall",
+  "a": "215 N Ham Ln",
+  "g": "215 N Ham Ln",
   "c": "Lodi",
   "t": "San Joaquin",
   "k": "sj",
@@ -7880,7 +7880,7 @@
  {
   "id": "26d6595427",
   "n": "Michaels New York Style Pizza",
-  "a": "2300 W Alpine Ave Ste A",
+  "a": "2300 W Alpine Ave",
   "g": "2300 W Alpine Ave",
   "c": "Stockton",
   "t": "San Joaquin",
@@ -16478,8 +16478,8 @@
  {
   "id": "268f5f3cb1",
   "n": "Modesto Futsal, Inc. (SE)",
-  "a": "Corner of 10th Street",
-  "g": "Corner of 10th Street",
+  "a": "1001 H St",
+  "g": "1001 H St",
   "c": "Modesto",
   "t": "Stanislaus",
   "k": "stan",
@@ -20340,8 +20340,8 @@
  {
   "id": "749eda290a",
   "n": "Westley Gas & Food",
-  "a": "4549 Ingram Creek Rd",
-  "g": "4549 Ingram Creek Rd",
+  "a": "4501 Ingram Creek Rd",
+  "g": "4501 Ingram Creek Rd",
   "c": "Westley",
   "t": "Stanislaus",
   "k": "stan",

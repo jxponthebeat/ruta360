@@ -950,3 +950,36 @@ select{text-overflow:ellipsis}
 .gps-map{display:inline-flex;align-items:center;gap:5px;font-size:12.5px}.gps-map svg{width:14px;height:14px}
 .push-box{background:var(--panel2);border-radius:14px;padding:12px;margin-bottom:12px}
 .push-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.push-h svg{width:18px;height:18px;color:#ffd23f}.push-h b{font-size:14px}
+#admSetCard .card-h h2{display:flex;align-items:center;gap:8px}#admSetCard h2 svg{width:18px;height:18px;color:#6ee7a4}
+@media (min-width:1000px){.adm-two-eq{grid-template-columns:1.4fr 1fr;align-items:start}}
+@media (max-width:999px){.adm-two-eq{grid-template-columns:1fr}}
+/* iPhone/iPad install prompt */
+.ios-wrap{position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.72);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;align-items:flex-end;justify-content:center;padding:0 12px calc(78px + var(--sab));animation:wxIn .25s ease}
+.ios-wrap.ipad{align-items:flex-start;justify-content:flex-end;padding:calc(70px + var(--sat)) 18px 0}
+.ios-wrap.ios-out{opacity:0;transition:opacity .25s}
+.ios-sheet{position:relative;width:min(420px,100%);background:linear-gradient(180deg,#1a1a1e,#111114);border:1px solid var(--line2);border-radius:26px;padding:22px 20px 14px;text-align:center;box-shadow:0 30px 70px rgba(0,0,0,.6);animation:iosUp .4s cubic-bezier(.2,1.2,.4,1)}
+@keyframes iosUp{from{transform:translateY(40px);opacity:0}}
+.ios-lang{position:absolute;top:12px;right:12px;display:flex;border:1px solid var(--line2);border-radius:99px;overflow:hidden}
+.ios-lang button{border:0;background:transparent;color:var(--mute);font:800 11.5px var(--ft);padding:6px 10px}.ios-lang button.on{background:var(--red);color:#fff}
+.ios-app{width:72px;height:72px;border-radius:18px;box-shadow:0 10px 28px rgba(232,0,28,.4);margin:2px auto 10px;display:block}
+.ios-sheet h2{font:800 21px/1.2 var(--ft);margin:0 0 6px;letter-spacing:-.01em}
+.ios-sub{color:var(--ink2);font-size:14px;margin:0 0 14px;line-height:1.4}
+.ios-steps{list-style:none;margin:0 0 12px;padding:0;display:flex;flex-direction:column;gap:8px;text-align:left}
+.ios-steps li{display:grid;grid-template-columns:24px 38px 1fr;gap:10px;align-items:center;background:rgba(255,255,255,.04);border-radius:14px;padding:10px 12px;font-size:14px;line-height:1.35}
+.ios-steps b{color:#fff}
+.ios-n{width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font:800 12px var(--ft);display:grid;place-items:center}
+.ios-ic{width:38px;height:38px;border-radius:10px;background:#2a2a30;display:grid;place-items:center;color:#4da3ff}
+.ios-ic svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ios-ic-app{background:none}.ios-ic-app img{width:38px;height:38px;border-radius:10px}
+.ios-why{display:flex;gap:8px;align-items:flex-start;text-align:left;font-size:12.5px;color:#ffcf73;background:rgba(255,176,32,.08);border:1px solid rgba(255,176,32,.25);border-radius:12px;padding:9px 11px;margin-bottom:12px}
+.ios-why svg{width:16px;height:16px;flex:none;margin-top:1px}
+.ios-done{width:100%;min-height:50px;font-size:15.5px;border-radius:14px}
+.ios-later{border:0;background:none;color:var(--mute);font:600 13.5px var(--ft);padding:12px;width:100%}
+.ios-arrow{position:fixed;left:50%;bottom:calc(10px + var(--sab));transform:translateX(-50%);display:flex;flex-direction:column-reverse;align-items:center;color:#4da3ff;animation:iosBob 1.2s ease-in-out infinite}
+.ios-arrow svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.ios-arrow i{width:2px;height:34px;background:linear-gradient(#4da3ff00,#4da3ff);margin-bottom:4px}
+.ipad .ios-arrow{top:calc(8px + var(--sat));bottom:auto;right:70px;left:auto;transform:none;flex-direction:column}
+.ipad .ios-arrow i{background:linear-gradient(#4da3ff,#4da3ff00);margin:4px 0 0}
+@keyframes iosBob{0%,100%{translate:0 0}50%{translate:0 8px}}
+.ipad .ios-arrow{animation-name:iosBobUp}@keyframes iosBobUp{0%,100%{translate:0 0}50%{translate:0 -8px}}
+@media (prefers-reduced-motion:reduce){.ios-arrow,.ios-sheet{animation:none}}
