@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ruta360 · El Cejas Territory</title>
+<meta name="description" content="Ruta360: sales territory, route and revenue manager for the El Cejas San Joaquin County team.">
+<meta name="theme-color" content="#0a0a0b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ruta360">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/icon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app" class="app">
+
+  <!-- Top bar -->
+  <header class="top">
+    <a class="brand" href="#map" aria-label="Ruta360 home">
+      <img src="icons/icon.svg" alt="" width="34" height="34">
+      <span class="brand-txt"><b>Ruta360</b><small data-i18n="tagline">Territory intelligence</small></span>
+    </a>
+    <div class="top-right">
+      <button class="sync-pill" id="syncPill" type="button" data-go="team"><i></i><span id="syncTxt">Local</span></button>
+      <div class="lang" role="group" aria-label="Language">
+        <button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button>
+      </div>
+      <button class="avatar" id="avatarBtn" type="button" data-go="team" aria-label="Profile"><span id="avatarTxt">?</span></button>
+    </div>
+  </header>
+
+  <!-- Navigation: side rail on desktop, bottom bar on phone/tablet -->
+  <nav class="nav" aria-label="Main">
+    <button type="button" data-tab="map"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14"/></svg><span data-i18n="tabMap">Map</span></button>
+    <button type="button" data-tab="route"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.4 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.6"/></svg><span data-i18n="tabRoute">Route</span></button>
+    <button type="button" data-tab="priority"><svg viewBox="0 0 24 24"><path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7L12 3Z"/></svg><span data-i18n="tabPriority">Priority</span></button>
+    <button type="button" data-tab="revenue"><svg viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></svg><span data-i18n="tabRevenue">Sales $</span></button>
+    <button type="button" data-tab="team"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0M16 4.5a3.2 3.2 0 0 1 0 6.3M21 20a6 6 0 0 0-3.5-5.5"/></svg><span data-i18n="tabTeam">Team</span></button>
+  </nav>
+
+  <main class="main">
+    <!-- MAP -->
+    <section class="view" id="view-map" data-view="map">
+      <aside class="panel" id="mapPanel">
+        <div class="panel-head">
+          <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" autocomplete="off" data-i18n-ph="searchPh" placeholder="Search store, address or product"></div>
+          <div class="filters">
+            <select id="fCity" aria-label="City"></select>
+            <select id="fSort" aria-label="Sort">
+              <option value="y" data-i18n="sortY">Most cases (2026)</option>
+              <option value="r" data-i18n="sortR">Most recent cases</option>
+              <option value="name" data-i18n="sortName">Name A–Z</option>
+              <option value="dist" data-i18n="sortDist">Closest to me</option>
+            </select>
+          </div>
+          <div class="chips" id="fPri"></div>
+          <div class="chips" id="fMore"></div>
+        </div>
+        <div class="region-card" id="regionCard" hidden></div>
+        <div class="list-meta"><span id="listCount"></span><button type="button" class="link" id="addAllRoute" data-i18n="addShown">Add shown to route</button></div>
+        <div class="list" id="storeList" role="list"></div>
+      </aside>
+      <div class="map-wrap" id="mapHome">
+        <div id="map" aria-label="Store map"></div>
+        <div class="regions" id="regionBar" role="group" aria-label="Regions"></div>
+        <div class="map-tools">
+          <button type="button" class="fab" id="locBtn" aria-label="My location"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="7.5"/></svg></button>
+          <button type="button" class="fab on" id="heatBtn" aria-label="Need heat map" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M12 3c1 4 5 5.5 5 10a5 5 0 0 1-10 0c0-2.4 1.3-3.6 2.4-4.6.3 1.6 1.1 2.4 2 2.6-.6-2.8-.2-5.6.6-8Z"/></svg></button>
+          <button type="button" class="fab" id="layerBtn" aria-label="Map style"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg></button>
+          <button type="button" class="fab on" id="zoneBtn" aria-label="Show regions" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 5h7v6H4zM13 5h7v9h-7zM4 13h7v6H4zM13 16h7v3h-7z"/></svg></button>
+          <button type="button" class="fab" id="fitBtn" aria-label="Fit stores"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5m11-5v5h-5"/></svg></button>
+        </div>
+        <div class="legend" id="legend"></div>
+        <div class="geo-bar" id="geoBar" hidden><div class="geo-txt" id="geoTxt"></div><div class="bar"><i id="geoProg"></i></div><button type="button" class="link" id="geoPause"></button></div>
+        <button type="button" class="list-toggle" id="listToggle"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg><span data-i18n="showList">List</span></button>
+      </div>
+    </section>
+
+    <!-- ROUTE -->
+    <section class="view" id="view-route" data-view="route" hidden>
+      <div class="route-grid">
+        <div class="route-col">
+          <div class="nbs" id="nbs"></div>
+          <div class="card">
+            <div class="card-h"><h2 data-i18n="buildRoute">Build a route</h2><button type="button" class="link" id="clearRoute" data-i18n="clear">Clear</button></div>
+            <p class="hint" data-i18n="buildHint">Pick a territory or city to load its pending stores, or add stores one by one from the map or lists.</p>
+            <div class="chips" id="terrChips"></div>
+            <div class="chips" id="cityChips"></div>
+            <div class="opt-row">
+              <label class="opt"><span data-i18n="startFrom">Start from</span>
+                <select id="startMode"><option value="gps" data-i18n="myLocation">My location (GPS)</option><option value="first" data-i18n="firstStop">Best first stop</option></select></label>
+              <label class="opt"><span data-i18n="routeMode">Order by</span>
+                <select id="routeMode"><option value="eff" data-i18n="modeEff">Shortest drive</option><option value="pri" data-i18n="modePri">Priority first</option></select></label>
+              <label class="opt"><span data-i18n="includeTiers">Include</span>
+                <select id="routeTiers"><option value="all" data-i18n="allTiers">All tiers</option><option value="hm" data-i18n="highMed">High + Medium</option><option value="h" data-i18n="highOnly">High only</option><option value="wb" data-i18n="winbackOnly">Win-backs only</option></select></label>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2 data-i18n="todayRoute">Today's route</h2><span class="muted" id="routeStats"></span></div>
+            <div class="progress"><i id="routeProg"></i></div>
+            <ol class="stops" id="stops"></ol>
+          </div>
+          <div class="card">
+            <div class="card-h"><h2 data-i18n="exportRoute">Send to Google Maps</h2></div>
+            <p class="hint" data-i18n="exportHint">Google Maps links hold up to 10 stops each, so long routes are split into legs. Each leg starts where the last one ended.</p>
+            <div class="legs" id="legs"></div>
+            <div class="btn-row">
+              <button type="button" class="btn" id="copyRoute" data-i18n="copyRoute">Copy route + links</button>
+              <button type="button" class="btn" id="copyAddr" data-i18n="copyAddr">Copy addresses</button>
+              <button type="button" class="btn" id="copyCsv" data-i18n="copyCsv">Copy CSV for My Maps</button>
+            </div>
+          </div>
+        </div>
+        <div class="route-map" id="routeMapHome"></div>
+      </div>
+    </section>
+
+    <!-- PRIORITY -->
+    <section class="view scroll-view" id="view-priority" data-view="priority" hidden>
+      <div class="page">
+        <h1 data-i18n="priTitle">Where the team should spend its time</h1>
+        <p class="lede" id="priLede"></p>
+        <div class="tiers" id="tierCards"></div>
+        <div class="seg" id="priSeg" role="tablist"></div>
+        <div class="card"><div class="rows" id="priList"></div></div>
+        <p class="hint" id="priRules"></p>
+      </div>
+    </section>
+
+    <!-- REVENUE -->
+    <section class="view scroll-view" id="view-revenue" data-view="revenue" hidden>
+      <div class="page">
+        <h1 id="revTitle"></h1>
+        <p class="lede" id="revLede"></p>
+        <div class="kpis" id="kpis"></div>
+        <div class="grid2">
+          <div class="card"><div class="card-h"><h2 data-i18n="runRate">Weekly run rate</h2></div><div id="runRate"></div></div>
+          <div class="card"><div class="card-h"><h2 data-i18n="byTerritory">By territory</h2></div><div class="bars" id="byTerr"></div></div>
+        </div>
+        <div class="grid2">
+          <div class="card"><div class="card-h"><h2 data-i18n="byCity">Sales by city</h2></div><div class="bars" id="byCity"></div></div>
+          <div class="card"><div class="card-h"><h2 data-i18n="byProduct">Sales by product</h2></div><div class="bars" id="byProduct"></div></div>
+        </div>
+        <div class="card"><div class="card-h"><h2 data-i18n="topStores">Best-performing stores</h2><span class="muted" data-i18n="cases2026">2026 net cases</span></div><div class="bars" id="topStores"></div></div>
+        <div class="grid2">
+          <div class="card"><div class="card-h"><h2 data-i18n="growth">Biggest growth opportunities</h2></div><div class="rows" id="growth"></div></div>
+          <div class="card"><div class="card-h"><h2 data-i18n="zeroLow">Zero or very low sales</h2></div><div class="rows" id="zeroLow"></div></div>
+        </div>
+        <div class="card"><div class="card-h"><h2 data-i18n="allStores">Sales by store</h2><span class="muted" id="allStoresMeta"></span></div>
+          <div class="scroll"><table class="tbl" id="storeTable"></table></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TEAM -->
+    <section class="view scroll-view" id="view-team" data-view="team" hidden>
+      <div class="page">
+        <h1 data-i18n="teamTitle">Team, sync and settings</h1>
+        <div class="grid2">
+          <div class="card"><div class="card-h"><h2 data-i18n="liveActivity">Live activity</h2><span class="muted" id="onlineTxt"></span></div><div class="rows" id="feed"></div></div>
+          <div class="card"><div class="card-h"><h2 data-i18n="coverage">Coverage</h2></div><div id="coverage"></div></div>
+        </div>
+        <div class="grid2">
+          <div class="card" id="profileCard"></div>
+          <div class="card" id="syncCard"></div>
+        </div>
+        <div class="grid2">
+          <div class="card" id="prefsCard"></div>
+          <div class="card" id="addStoreCard"></div>
+        </div>
+        <div class="card" id="pricesCard"></div>
+        <div class="card" id="qualityCard"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Store detail: right drawer on desktop, bottom sheet on phone -->
+  <div class="scrim" id="scrim" hidden></div>
+  <aside class="sheet" id="sheet" aria-modal="true" role="dialog" aria-labelledby="sheetTitle" hidden>
+    <div class="grab"></div>
+    <button type="button" class="x" id="sheetClose" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    <div class="sheet-body" id="sheetBody"></div>
+  </aside>
+
+  <!-- Visit outcome dialog -->
+  <div class="modal" id="modal" hidden><div class="modal-card" id="modalCard" role="dialog" aria-modal="true"></div></div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<noscript><p style="padding:24px;color:#fff">Ruta360 needs JavaScript.</p></noscript>
+<script src="config.js"></script>
+<script src="data/stores.js"></script>
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/leaflet-heat.js"></script>
+<script src="vendor/supabase.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
