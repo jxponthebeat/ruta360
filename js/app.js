@@ -122,6 +122,24 @@ function buildStores() {
   TOP_PRODUCTS = PRODUCTS.slice(0, 6).map(x => x[0]);
   rankSpenders();
 }
+// pins confirmed by the team (exact coordinates); they win over automatic lookups, but a pin someone places by hand later still wins
+const CONFIRMED_PINS = {"6f19fb7474": [38.2063419, -121.2645416], "26d6595427": [37.9712191, -121.3331343]};
+function applyConfirmedPins() {
+  for (const [id, [lat, lng]] of Object.entries(CONFIRMED_PINS)) {
+    const cur = state.geo[id];
+    if (cur && cur.src === 'manual' && cur.lat != null) continue;   // a pin placed by hand on the map still wins
+    state.geo[id] = { lat, lng, q: 'manual', src: 'confirmed' };
+  }
+}
+// push confirmed pins to the shared database once, so every phone (even an old version) gets them
+async function syncConfirmedPins() {
+  if (!sb || !sbUser) return;
+  for (const [id, [lat, lng]] of Object.entries(CONFIRMED_PINS)) {
+    const g = state.geo[id];
+    if (g && g.src === 'manual') continue;
+    await write('ruta_geo', 'upsert', { store_id: id, lat, lng, quality: 'manual', source: 'confirmed', updated_by: myName(), updated_at: new Date().toISOString() });
+  }
+}
 function mergePregeo() {   // locations found ahead of time by the GitHub Action; hand-placed pins always win
   for (const [id, g] of Object.entries(PREGEO)) {
     const cur = state.geo[id], st = BYID[id];
@@ -410,7 +428,7 @@ const local = {
     state.geo = ls.get('geo', {});
     state.meta = ls.get('meta', {});
     state.settings = Object.assign({ prices: {}, cycle: 15 }, ls.get('settings', {}));
-    mergePregeo(); resetMovedPins();
+    mergePregeo(); resetMovedPins(); applyConfirmedPins();
   },
   persist() {   // keep the phone's offline copy small: last 90 days of visits/orders/chat, everything else in full
     const cut = new Date(Date.now() - HIST_DAYS * DAY).toISOString();
@@ -468,17 +486,20 @@ async function startLive() {
     state.meta = Object.fromEntries(m.data.map(r => [r.store_id, r.data || {}]));
     const st = Object.fromEntries(s.data.map(r => [r.key, r.value]));
     state.settings = Object.assign({ prices: {}, cycle: 15 }, st);
-    mergePregeo(); resetMovedPins(); bump();
+    const serverPin = id => g.data.find(r => r.store_id === id);
+    const needPush = Object.keys(CONFIRMED_PINS).some(id => { const r = serverPin(id); return !r || (r.source !== 'confirmed' && r.source !== 'manual'); });
+    mergePregeo(); resetMovedPins(); applyConfirmedPins(); bump();
+    if (needPush) syncConfirmedPins();
     if (myRole() && (state.settings.roles || {})[sbUser.id] !== myRole()) api.saveSetting('roles', Object.assign({}, state.settings.roles || {}, { [sbUser.id]: myRole() }));
     local.persist();
     channels.forEach(ch => sb.removeChannel(ch)); channels = [];
     const ch = sb.channel('ruta-db')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_visits' }, onVisitChange)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_geo' }, p => { const r = p.new; if (r?.store_id) { state.geo[r.store_id] = { lat: r.lat, lng: r.lng, q: r.quality, src: r.source }; refreshSoon(); } })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_geo' }, p => { const r = p.new; if (r?.store_id) { state.geo[r.store_id] = { lat: r.lat, lng: r.lng, q: r.quality, src: r.source }; applyConfirmedPins(); refreshSoon(); } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_store_meta' }, p => { const r = p.new; if (r?.store_id) { const isNew = !state.meta[r.store_id]; state.meta[r.store_id] = r.data || {}; if (isChatId(r.store_id)) { renderChat(); if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted) { const rr = roleById(r.data?.rep_id); SFX.play(rr ? 'chat-' + rr : 'chat'); } if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted && state.tab !== 'team') toast(t('chatNew', { r: r.data?.rep || '?' }) + ': ' + String(r.data?.body || '').slice(0, 60)); return; } if (String(r.store_id).startsWith('push:')) return;
         if (String(r.store_id).startsWith('presence:')) { if (state.tab === 'admin') renderLive(); return; }
-        if (isNew && String(r.store_id).startsWith('order:') && r.data?.rating && r.data.rating <= 3 && r.data?.kind !== 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('chat-dev'); toast(t('fbNew', { n: r.data.rating, r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#fbCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); }
-        if (isNew && String(r.store_id).startsWith('order:') && r.data?.kind === 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('chat-dev'); toast(t('uqNew', { r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#unsureCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); } buildStores(); refreshSoon(); } })
+        if (isNew && String(r.store_id).startsWith('order:') && r.data?.rating && r.data.rating <= 3 && r.data?.kind !== 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('alert'); toast(t('fbNew', { n: r.data.rating, r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#fbCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); }
+        if (isNew && String(r.store_id).startsWith('order:') && r.data?.kind === 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('alert'); toast(t('uqNew', { r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#unsureCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); } buildStores(); refreshSoon(); } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_settings' }, p => { const r = p.new; if (r?.key) { state.settings[r.key] = r.value; rankSpenders(); refreshSoon(); } })
       .subscribe(st => { if (st === 'SUBSCRIBED') setSync('live'); if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') setSync('offline'); });
     const pres = sb.channel('ruta-presence', { config: { presence: { key: state.user.id } } });
@@ -537,6 +558,7 @@ const api = {
   },
   async delVisit(v) { state.visits = state.visits.filter(x => x.id !== v.id); bump(); await write('ruta_visits', 'delete', { id: v.id }); },
   async saveGeo(id, g) {
+    if (CONFIRMED_PINS[id] && (!g || g.q === 'failed' || (g.src !== 'manual' && g.q !== 'manual'))) { applyConfirmedPins(); return; }
     state.geo[id] = g;
     await write('ruta_geo', 'upsert', { store_id: id, lat: g.lat ?? null, lng: g.lng ?? null, quality: g.q, source: g.src || null, updated_by: state.user.name || null, updated_at: new Date().toISOString() });
   },
@@ -575,6 +597,65 @@ async function photonOne(s, houseOnly) {
   } catch {}
   return null;
 }
+
+/* deeper lookup for stores the normal address search can't find: other address spellings, free-text search, then the store's
+   name + city (OpenStreetMap places). A name match must be near the other stores of the same city, so it can't land in the wrong town. */
+const geoWait = ms => new Promise(r => setTimeout(r, ms));
+function cityCenter(s) {
+  const pts = STORES.filter(x => x.c === s.c && x.id !== s.id).map(x => state.geo[x.id]).filter(g => g && g.lat != null && g.q !== 'failed');
+  if (!pts.length) return null;
+  return [pts.reduce((a, g) => a + g.lat, 0) / pts.length, pts.reduce((a, g) => a + g.lng, 0) / pts.length];
+}
+function addrVariants(a) {
+  const v = [a];
+  if (/\b(CA|Hwy|Highway|SR|State Route)[- ]?99\b/i.test(a)) { const n = a.match(/^\d+/)?.[0] || ''; v.push(`${n} N Highway 99`, `${n} State Route 99`, `${n} N State Route 99`, `${n} Highway 99`); }
+  v.push(a.replace(/\b(Ste|Suite|Unit|#)\s*\w+$/i, '').trim());
+  return [...new Set(v.filter(Boolean))];
+}
+const storeQueryName = n => String(n).replace(/\(.*?\)/g, '').replace(/#\s*\d+/g, '').replace(/\/.*$/, '').replace(/,?\s*(Inc|LLC|Corp)\.?$/i, '').trim();
+async function nomFree(q, near, maxKm) {
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=us&addressdetails=1&viewbox=${BBOX.w},${BBOX.n},${BBOX.e},${BBOX.s}&bounded=1&q=${encodeURIComponent(q)}`, { headers: { 'Accept-Language': 'en' } });
+    if (!r.ok) return null;
+    for (const h of await r.json()) {
+      const lat = +h.lat, lng = +h.lon; if (!inBox(lat, lng)) continue;
+      if (near && hav(near, [lat, lng]) * 1.609 > maxKm) continue;
+      return { lat, lng, rank: +h.place_rank || 0, cls: h.category || h.class };
+    }
+  } catch {}
+  return null;
+}
+async function deepFind(s) {
+  const near = cityCenter(s);
+  for (const a of addrVariants(s.g || s.a)) {   // 1) address spellings, free text
+    const h = await nomFree(`${a}, ${s.c}, California`, near, 25); await geoWait(1100);
+    if (h && h.rank >= 26) return { lat: h.lat, lng: h.lng, q: h.rank >= 30 ? 'exact' : 'street', src: 'nominatim-free' };
+  }
+  const g = await photonOne(s, false); if (g) return g;   // 2) Photon, house or street
+  const nm = storeQueryName(s.n);   // 3) the store's name in its city
+  for (const q of [`${nm}, ${s.c}, California`, `${nm} ${s.c}`]) {
+    const h = await nomFree(q, near || null, near ? 12 : 40); await geoWait(1100);
+    if (h && h.rank >= 26) return { lat: h.lat, lng: h.lng, q: 'exact', src: 'name-search' };
+  }
+  try {
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(nm + ' ' + s.c)}&limit=5&bbox=${BBOX.w},${BBOX.s},${BBOX.e},${BBOX.n}`);
+    if (r.ok) for (const f of (await r.json()).features || []) {
+      const [lng, lat] = f.geometry.coordinates, k = f.properties.osm_key;
+      if (!inBox(lat, lng) || !['shop', 'amenity', 'building', 'leisure', 'tourism'].includes(k)) continue;
+      if (near && hav(near, [lat, lng]) * 1.609 > 12) continue;
+      return { lat, lng, q: 'exact', src: 'name-search' };
+    }
+  } catch {}
+  return null;
+}
+
+async function geoFindOne(id, btn) {
+  const s2 = BYID[id]; if (!s2) return;
+  if (btn) { btn.disabled = true; btn.innerHTML = ICON.pin + t('qFinding'); }
+  let g = await nomOne(s2); if (!g) { await geoWait(1100); g = await deepFind(s2); }
+  if (g) { await api.saveGeo(id, g); updateMarker(id); bump(); refresh(); toast(t('qFound', { s: s2.n }), { label: t('qCheck'), fn: () => openStore(id) }); }
+  else { toast(t('qStill', { s: s2.n })); if (btn) { btn.disabled = false; btn.innerHTML = ICON.pin + t('qFind'); } }
+}
 async function geoQueueStart(retryFailed) {
   if (geo.running || !navigator.onLine) return;
   const lock = ls.get('geolock', 0);
@@ -590,7 +671,7 @@ async function geoQueueStart(retryFailed) {
     while (!geo.paused) {
       const s = nomOnly.shift() || front.shift(); if (!s) break;
       let g = await nomOne(s);
-      if (!g) g = await photonOne(s, false);
+      if (!g) { await wait(1100); g = await deepFind(s); }
       await finish(s, g || { q: 'failed', src: 'none' });
       await wait(1100);
     }
@@ -956,7 +1037,7 @@ function renderLegend() {
     <div class="li"><span class="dots">${TIERS.map(k => `<i style="background:var(--${k})"></i>`).join('')}</span><span>${TIERS.map(k => t(k)).join(' · ')}</span></div>`;
 }
 
-/* ---------- sound effects: synthesized live with Web Audio (original, no samples, royalty-free).
+/* ---------- sound effects: real recorded UI sounds from SND (snd.dev, Dentsu), files in sounds/. No generated tones are played.
    Optional: drop your own sounds/<name>.mp3 files (chat, chat-boss, chat-bossb, chat-dev, complete, team-complete) to replace any of them. */
 const SFX = (() => {
   let ctx = null, master = null, verb = null; const files = {};
@@ -971,7 +1052,8 @@ const SFX = (() => {
     verb = ctx.createConvolver(); verb.buffer = buf; const vg = ctx.createGain(); vg.gain.value = 0.22; verb.connect(vg); vg.connect(master);
     return ctx;
   }
-  const unlock = () => { const c = init(); if (c && c.state === 'suspended') c.resume(); };
+  let preloaded = false;
+  const unlock = () => { const c = init(); if (c && c.state === 'suspended') c.resume(); if (c && !preloaded) { preloaded = true; ['chat', 'chat-boss', 'chat-bossb', 'chat-dev', 'complete', 'team-complete', 'alert'].forEach(n => file(n)); } };
   ['pointerdown', 'touchstart', 'keydown'].forEach(ev => window.addEventListener(ev, unlock, { passive: true }));
   // one voice: oscillator (+ optional FM bell partial) through an envelope, dry + reverb
   function tone(f, t0, dur, { type = 'sine', gain = 0.3, attack = 0.005, bell = 0, glide = 0, wet = 1, detune = 0 } = {}) {
@@ -1001,12 +1083,14 @@ const SFX = (() => {
       tone(N(48), c, 1.1, { gain: 0.14, type: 'sine', attack: 0.01 });
       sparkle(c + 0.05, 9, 2400);
     },
+    alert: t => { tone(N(88), t, 0.12, { gain: 0.16, type: 'square', wet: 0.4 }); tone(N(83), t + 0.14, 0.18, { gain: 0.16, type: 'square', wet: 0.4 }); },
     // a teammate completed a visit: short bright ding
     'team-complete': t => { tone(N(84), t, 0.45, { gain: 0.12, bell: 1 }); tone(N(91), t + 0.09, 0.55, { gain: 0.1, bell: 1 }); },
   };
   async function file(name) {
     if (name in files) return files[name];
     files[name] = null;
+    setTimeout(() => { if (files[name] === null) delete files[name]; }, 30000);
     try { const r = await fetch(`sounds/${name}.mp3`); if (r.ok && /audio/.test(r.headers.get('content-type') || 'audio')) files[name] = await ctx.decodeAudioData(await r.arrayBuffer()); } catch {}
     return files[name];
   }
@@ -1015,7 +1099,7 @@ const SFX = (() => {
     if (ctx.state === 'suspended') { try { await ctx.resume(); } catch { return; } }
     const buf = await file(name);
     if (buf) { const src = ctx.createBufferSource(), g = ctx.createGain(); g.gain.value = 0.9; src.buffer = buf; src.connect(g); g.connect(master); src.start(); return; }
-    (SYN[name] || SYN.chat)(ctx.currentTime + 0.02);
+    // only real recorded SND files are played; if a file can't load (rare), stay silent instead of playing a generated tone
   }
   return { play, on };
 })();
@@ -2737,7 +2821,8 @@ function renderTeam() {
   $('#prefsCard').innerHTML = `<div class="card-h"><h2>${t('prefs')}</h2></div>
     <div class="push-box" id="pushBox"></div>
     <label class="chk" style="margin-bottom:8px"><input type="checkbox" id="soundOn"${SFX.on() ? ' checked' : ''}> <span>${t('soundOn')}</span></label>
-    <div class="btn-row" style="margin-bottom:6px"><button type="button" class="btn sm" data-sfx="complete">${t('sfxComplete')}</button><button type="button" class="btn sm" data-sfx="chat">${t('sfxChat')}</button><button type="button" class="btn sm" data-sfx="chat-boss">Jesse</button><button type="button" class="btn sm" data-sfx="chat-bossb">Genesis</button><button type="button" class="btn sm" data-sfx="chat-dev">Juan</button></div>
+    <div class="btn-row" style="margin-bottom:6px"><button type="button" class="btn sm" data-sfx="complete">${t('sfxComplete')}</button><button type="button" class="btn sm" data-sfx="chat">${t('sfxChat')}</button><button type="button" class="btn sm" data-sfx="chat-boss">Jesse</button><button type="button" class="btn sm" data-sfx="chat-bossb">Genesis</button><button type="button" class="btn sm" data-sfx="chat-dev">Juan</button><button type="button" class="btn sm" data-sfx="alert">${t('sfxAlert')}</button></div>
+    <p class="hint sfx-credit">${t('sfxCredit')}</p>
     <div class="qsec"><h3>${t('offlineMap')}</h3><p class="hint" id="offlineTxt" style="margin:0">…</p></div>`;
   renderPushUi();
   offlineMapStatus().then(st => { const el = $('#offlineTxt'); if (el) el.textContent = st.k === 'saved' ? t('offSaved', { mb: st.mb ?? '' }) : st.k === 'saving' ? t('offSaving') : t('offNone'); });
@@ -2759,7 +2844,7 @@ function renderQuality() {
   const flags = STORES.filter(s => s.f.length);
   const chips = arr => `<div class="qlist">${arr.map(s => `<button type="button" data-open="${s.id}">${esc(s.n)}${s.f.length ? ' · ' + s.f.map(f => t('flag_' + f)).join(', ') : ''}</button>`).join('') || '<span class="muted">—</span>'}</div>`;
   $('#qualityCard').innerHTML = `<div class="card-h"><h2>${t('quality')}</h2>${notFound.length ? `<button class="btn sm" type="button" id="retryGeo">${t('retryGeo')}</button>` : ''}</div><p class="hint">${t('qualityHint')}</p>
-    <div class="qsec"><h3>${t('qNotFound')}<span class="muted">${notFound.length}${notYet.length ? ' · ' + t('qPending', { n: notYet.length }) : ''}</span></h3>${chips(notFound)}</div>
+    <div class="qsec"><h3>${t('qNotFound')}<span class="muted">${notFound.length}${notYet.length ? ' · ' + t('qPending', { n: notYet.length }) : ''}</span></h3>${notFound.length ? `<div class="qfind">${notFound.map(x => `<div class="qf-row"><span><b>${esc(x.n)}</b><small>${esc(fullAddr(x))}</small></span><span class="btn-row" style="margin:0;flex-wrap:nowrap"><button type="button" class="btn sm" data-geofind="${x.id}">${ICON.pin}${t('qFind')}</button><button type="button" class="btn sm ghost" data-open="${x.id}">${t('placePin')}</button></span></div>`).join('')}</div>` : '<span class="muted">—</span>'}</div>
     <div class="qsec"><h3>${t('qApprox')}<span class="muted">${approx.length}</span></h3>${chips(approx)}</div>
     <div class="qsec"><h3>${t('qReturns')}<span class="muted">${ret.length}</span></h3>${chips(ret)}</div>
     <div class="qsec"><h3>${t('qNoPos')}<span class="muted">${nopos.length}</span></h3>${chips(nopos)}</div>
@@ -3150,6 +3235,7 @@ function bind() {
     const mkb = tgt.closest('[data-mk]'); if (mkb) { reportMistake(mkb.dataset.mk); return; }
     const clr = tgt.closest('[data-clr]'); if (clr) { clearListModal(clr.dataset.clr); return; }
     const fbb = tgt.closest('[data-fb]'); if (fbb) { fbAct(fbb.dataset.fb, fbb.dataset.v); return; }
+    const gf = tgt.closest('[data-geofind]'); if (gf) { geoFindOne(gf.dataset.geofind, gf); return; }
     const uq = tgt.closest('[data-uq]'); if (uq) { unsureAct(uq.dataset.uq, uq.dataset.v); return; }
     const sfx = tgt.closest('[data-sfx]'); if (sfx) { SFX.play(sfx.dataset.sfx); if (sfx.dataset.sfx === 'complete') celebrate(); return; }
     const qd = tgt.closest('[data-qbdl]'); if (qd) { qbAction(qd.dataset.qbdl); return; }

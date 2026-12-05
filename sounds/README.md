@@ -1,3 +1,1 @@
-Optional: put your own royalty-free sounds here as MP3 to replace the built-in synthesized ones:
-chat.mp3, chat-boss.mp3 (Jesse), chat-bossb.mp3 (Genesis), chat-dev.mp3 (Juan), complete.mp3, team-complete.mp3.
-If a file is missing, the app uses its own built-in sound.
+Sound files used by Ruta360. Source: SND (https://snd.dev/) by Dentsu, free for commercial use; copyright belongs to the credited sound designers: SND01 sine (Yasuhiro Tsuchiya), SND02 piano (Ayako Taniguchi), SND03 industrial (INDUSTRIAL JP). See the main README for which sound is which. Replace any MP3 with the same file name to change a sound.

@@ -1013,3 +1013,7 @@ select{text-overflow:ellipsis}
 .chip.on .nm-dev{color:#c40018;-webkit-text-fill-color:#c40018}
 .chip.on small{color:#0a0a0b;opacity:.6}
 .chip.on .role-tag{filter:none}
+.qfind{display:flex;flex-direction:column;gap:6px}
+.qf-row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--panel2);border-radius:12px;padding:9px 11px}
+.qf-row>span:first-child{display:flex;flex-direction:column;min-width:0}.qf-row small{color:var(--mute);font-size:12px;overflow-wrap:anywhere}
+@media (max-width:520px){.qf-row{flex-direction:column;align-items:stretch}}

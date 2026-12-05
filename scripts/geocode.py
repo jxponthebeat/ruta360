@@ -62,6 +62,37 @@ def nominatim(s):
             return {"lat": round(lat, 6), "lng": round(lng, 6), "q": "exact" if rank >= 30 else "street", "src": "nominatim"}
     return None
 
+def name_search(s, geo):
+    """Last try: other spellings of the address, then the store's name in its city, kept only if near that city's other stores."""
+    pts = [geo[x["id"]] for x in STORES if x["c"] == s["c"] and x["id"] in geo and geo[x["id"]].get("q") != "failed"]
+    near = (sum(p["lat"] for p in pts) / len(pts), sum(p["lng"] for p in pts) / len(pts)) if pts else None
+    a = s["g"] or s["a"]
+    num = (re.match(r"\d+", a) or [""])[0] if re.match(r"\d+", a) else ""
+    qs = [f"{a}, {s['c']}, California"]
+    if re.search(r"\b(CA|Hwy|Highway|SR|State Route)[- ]?99\b", a, re.I):
+        qs += [f"{num} N Highway 99, {s['c']}, California", f"{num} State Route 99, {s['c']}, California"]
+    nm = re.sub(r"\(.*?\)|#\s*\d+|/.*$|,?\s*(Inc|LLC|Corp)\.?$", "", s["n"], flags=re.I).strip()
+    qs += [f"{nm}, {s['c']}, California"]
+    for i, q in enumerate(qs):
+        u = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode({"format": "jsonv2", "limit": 5, "countrycodes": "us", "q": q,
+            "viewbox": f"{BBOX[2]},{BBOX[1]},{BBOX[3]},{BBOX[0]}", "bounded": 1})
+        try:
+            j = get_json(u)
+        except Exception:
+            j = []
+        time.sleep(1.1)
+        for h in j or []:
+            lat, lng, rank = float(h["lat"]), float(h["lon"]), int(h.get("place_rank", 0))
+            if not inbox(lat, lng) or rank < 26:
+                continue
+            if near:
+                dlat, dlng = (lat - near[0]) * 111, (lng - near[1]) * 88
+                if (dlat * dlat + dlng * dlng) ** 0.5 > (12 if i == len(qs) - 1 else 25):
+                    continue
+            return {"lat": round(lat, 6), "lng": round(lng, 6), "q": "exact" if rank >= 30 or i == len(qs) - 1 else "street",
+                    "src": "name-search" if i == len(qs) - 1 else "nominatim-free"}
+    return None
+
 def photon(s):
     q = urllib.parse.urlencode({"q": f'{s["g"] or s["a"]}, {s["c"]}, CA', "limit": 1, "bbox": f"{BBOX[2]},{BBOX[0]},{BBOX[3]},{BBOX[1]}"})
     try:
@@ -97,8 +128,13 @@ def main():
         if not r:
             r = photon(s)
             time.sleep(0.4)
+        if not r:
+            r = name_search(s, geo)
         geo[s["id"]] = r or {"q": "failed", "src": "none"}
         print(f"  {i + 1}/{len(todo)} {s['n']}: {geo[s['id']].get('src')}")
+    # exact pins confirmed by the team
+    for k, (lat, lng) in {"6f19fb7474": [38.2063419, -121.2645416], "26d6595427": [37.9712191, -121.3331343]}.items():
+        geo[k] = {"lat": lat, "lng": lng, "q": "exact", "src": "confirmed"}
     for k, v in geo.items():
         if k in addr:
             v["addr"] = addr[k]
