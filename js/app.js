@@ -1422,7 +1422,7 @@ function renderLive() {
     <div class="lu-list">${U.length ? U.map(u => `<div class="lu-row lu-${u.st}">
       <span class="lu-av av${avClass(u.name, u.id)}">${esc((u.name || '?').slice(0, 2).toUpperCase())}<i class="lu-dot"></i></span>
       <div class="lu-main"><b>${nameHtml(u.name, true, u.id)}</b><span class="lu-st">${t('lu_' + u.st)}${u.st === 'offline' || u.st === 'away' ? (u.seen ? ' · ' + t('luSeen', { w: ago(u.seen) }) : '') : ''}</span>
-        ${u.last ? `<span class="muted lu-last" data-open="${u.last.store_id}">${t('luLast')}: ${esc(outcomeLabel(u.last))} · ${esc(BYID[u.last.store_id]?.n || '')} · ${ago(u.last.created_at)}</span>` : ''}</div>
+        ${u.last ? `<span class="muted lu-last" data-open="${u.last.store_id}">${t('luLast')}: ${esc(outcomeLabel(u.last))} · ${esc(BYID[u.last.store_id]?.n || '')} · ${ago(u.last.created_at)}${u.last.cases ? ' · ' + fmtC(u.last.cases) + ' ' + t('casesWord') : ''}</span>${actDetail(u.last) ? `<span class="wk-det lu-det">${actDetail(u.last)}</span>` : ''}${gpsBadge(u.last) ? `<span>${gpsBadge(u.last)}</span>` : ''}` : ''}</div>
       <div class="lu-today"><b class="num">${u.today}</b><span>${t('luVisits')}</span>${u.cases ? `<small>${fmtC(u.cases)} ${t('casesWord')}</small>` : ''}${canAdmin() && u.id !== state.user.id ? `<button type="button" class="lu-rm" data-lurm="${esc(u.id)}" data-luname="${esc(u.name)}" aria-label="${t('luRm')}">${ICON.trash}${t('luRmShort')}</button>` : ''}</div></div>`).join('') : `<div class="empty-st">${t('luEmpty')}</div>`}</div>
     ${(() => { const H = Object.entries(state.settings.hiddenUsers || {}); return canAdmin() && H.length ? `<details class="lu-hidden"><summary>${t('luHiddenT', { n: H.length })}</summary>${H.map(([id, h]) => `<div class="adm-line"><span><b>${esc(h.name || '—')}</b><small>${t('luHiddenBy', { r: esc(h.by || '—'), w: ago(h.at) })}</small></span><span class="btn-row" style="margin:0;flex-wrap:nowrap">${state.visits.some(v => (v.rep_id || v.rep_name) === id) ? `<button type="button" class="btn sm ghost" data-luwipe="${esc(id)}" data-luname="${esc(h.name || '')}">${ICON.trash}${t('luWipeBtn')}</button>` : ''}<button type="button" class="btn sm" data-lurestore="${esc(id)}">${t('luRestore')}</button></span></div>`).join('')}</details>` : ''; })()}`;
 }
@@ -1593,8 +1593,13 @@ const dayKey = d => new Date(d).toLocaleDateString('en-CA');
 function stopsFor(who, day) {
   return state.visits.filter(v => (v.rep_id || v.rep_name) === who && dayKey(v.created_at) === day && BYID[v.store_id] && !isRecheck(v) && !isHiddenRep(v))
     .sort((a, b) => a.created_at.localeCompare(b.created_at))
-    .map(v => { const g = gpsOf(v), c = g && g.lat != null ? [g.lat, g.lng] : ll(v.store_id); return c ? { v, c, own: !!(g && g.lat != null) } : null; })
+    .map(v => { const g = gpsOf(v); return g && g.lat != null ? { v, c: [g.lat, g.lng], own: true } : null; })
     .filter(Boolean);
+}
+// visits that day with no GPS fix: never placed on the map, but listed with what was done
+function noGpsFor(who, day) {
+  return state.visits.filter(v => (v.rep_id || v.rep_name) === who && dayKey(v.created_at) === day && BYID[v.store_id] && !isRecheck(v) && !isHiddenRep(v) && !(gpsOf(v) && gpsOf(v).lat != null))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 function straightMiles(stops) { let m = 0; for (let i = 1; i < stops.length; i++) m += hav(stops[i - 1].c, stops[i].c); return m; }
 const roadCache = {};
@@ -1610,25 +1615,26 @@ async function roadMiles(stops) {
   } catch { return null; }
 }
 function peopleOn(day) {
-  const P = {}; state.visits.forEach(v => { if (dayKey(v.created_at) !== day || isRecheck(v) || isHiddenRep(v)) return; const k = v.rep_id || v.rep_name; (P[k] = P[k] || { k, n: v.rep_name, id: v.rep_id, c: 0 }).c++; });
+  const P = {}; state.visits.forEach(v => { if (dayKey(v.created_at) !== day || isRecheck(v) || isHiddenRep(v) || !(gpsOf(v) && gpsOf(v).lat != null)) return; const k = v.rep_id || v.rep_name; (P[k] = P[k] || { k, n: v.rep_name, id: v.rep_id, c: 0 }).c++; });
   return Object.values(P).sort((a, b) => b.c - a.c);
 }
 async function renderRecap() {
   const el = $('#recapCard'); if (!el || !canAdmin()) return;
-  const days = [...new Set(state.visits.map(v => dayKey(v.created_at)))].sort().reverse();
+  const days = [...new Set(state.visits.filter(v => gpsOf(v) && gpsOf(v).lat != null && !isRecheck(v) && !isHiddenRep(v)).map(v => dayKey(v.created_at)))].sort().reverse();
   if (!rcState.day || !days.includes(rcState.day)) rcState.day = days[0] || dayKey(Date.now());
   const ppl = peopleOn(rcState.day);
   if (!ppl.some(p => p.k === rcState.who)) rcState.who = ppl[0]?.k || null;
   const stops = rcState.who ? stopsFor(rcState.who, rcState.day) : [];
-  const sig = [rcState.day, rcState.who, stops.length, stops[stops.length - 1]?.v.id, ppl.length, wkState.per, state.lang, state.visits.length].join('|');
+  const noGps = [];   // visits without a GPS fix are not part of the recap at all
+  const sig = [rcState.day, rcState.who, stops.length, noGps.length, stops[stops.length - 1]?.v.id, ppl.length, wkState.per, state.lang, state.visits.length].join('|');
   if (el.dataset.sig === sig && rcMap) return; el.dataset.sig = sig;
   const sm = straightMiles(stops) * ROAD_FACTOR, loc = state.lang === 'es' ? 'es-US' : 'en-US';
   const tm = d => new Date(d).toLocaleTimeString(loc, { hour: 'numeric', minute: '2-digit' });
   const first = stops[0]?.v.created_at, last = stops[stops.length - 1]?.v.created_at;
-  const cases = stops.reduce((a, x) => a + (+x.v.cases || 0), 0);
+  const cases = stops.reduce((a, x) => a + (+x.v.cases || 0), 0) + noGps.reduce((a, v) => a + (+v.cases || 0), 0);
   // mileage leaderboard for the admin period
   const since = admPeriodStart(), M = {};
-  const byPD = {}; state.visits.forEach(v => { if (new Date(v.created_at).getTime() < since || isRecheck(v) || isHiddenRep(v)) return; const k = (v.rep_id || v.rep_name) + '|' + dayKey(v.created_at); (byPD[k] = byPD[k] || []).push(v); });
+  const byPD = {}; state.visits.forEach(v => { if (new Date(v.created_at).getTime() < since || isRecheck(v) || isHiddenRep(v) || !(gpsOf(v) && gpsOf(v).lat != null)) return; const k = (v.rep_id || v.rep_name) + '|' + dayKey(v.created_at); (byPD[k] = byPD[k] || []).push(v); });
   for (const [k, vs] of Object.entries(byPD)) { const [who] = k.split('|'); const st = stopsFor(who, dayKey(vs[0].created_at)); const m = M[who] || (M[who] = { n: vs[0].rep_name, id: vs[0].rep_id, mi: 0, days: 0, stops: 0 }); m.mi += straightMiles(st) * ROAD_FACTOR; m.days++; m.stops += st.length; }
   const ML = Object.values(M).sort((a, b) => b.mi - a.mi);
   el.innerHTML = `<div class="card-h"><h2>${ICON.route2}<span>${t('rcTitle')}</span></h2><span class="muted">${t('rcAdminOnly')}</span></div>
@@ -1639,8 +1645,9 @@ async function renderRecap() {
       <div class="rc-map" id="recapMap"></div>
       <ol class="rc-tl">${stops.map((x, i) => `<li data-rci="${i}"><span class="rc-n">${i + 1}</span><div><b>${esc(BYID[x.v.store_id].n)}</b><span class="muted">${tm(x.v.created_at)} · <span class="kbadge k-${kindOf(x.v)}">${esc(outcomeLabel(x.v))}</span>${x.v.cases ? ' · ' + fmtC(x.v.cases) + ' ' + t('casesWord') : ''}</span>
         ${actDetail(x.v) ? `<span class="wk-det">${actDetail(x.v)}</span>` : ''}${noteText(x.v) ? `<span class="muted">“${esc(noteText(x.v))}”</span>` : ''}
-        <span class="rc-sub">${x.own ? gpsBadge(x.v) : `<span class="gps-b bad">${ICON.pin}${t('rcNoGps')}</span>`}${i ? ` · ${fmtN(hav(stops[i - 1].c, x.c) * ROAD_FACTOR, 1)} mi ${t('rcFromPrev')}` : ''}</span></div></li>`).join('')}</ol>`
+        <span class="rc-sub">${gpsBadge(x.v)}${i ? ` · ${fmtN(hav(stops[i - 1].c, x.c) * ROAD_FACTOR, 1)} mi ${t('rcFromPrev')}` : ''}</span></div></li>`).join('')}</ol>`
       : `<div class="empty-st">${t('rcEmpty')}</div>`}
+    ${noGps.length ? `<div class="rc-nogps"><div class="sku-group">${ICON.pin}${t('rcNoGpsT', { n: noGps.length })}</div><p class="hint" style="margin:-2px 0 8px">${t('rcNoGpsH')}</p>${noGps.map(v => `<div class="adm-line" data-open="${v.store_id}"><span><b>${esc(BYID[v.store_id].n)}</b><small>${tm(v.created_at)} · ${esc(outcomeLabel(v))}${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('casesWord') : ''}</small>${actDetail(v) ? `<small class="wk-det">${actDetail(v)}</small>` : ''}${noteText(v) ? `<small>“${esc(noteText(v))}”</small>` : ''}</span><span class="gps-b bad">${t('rcNotOnMap')}</span></div>`).join('')}</div>` : ''}
     ${ML.length ? `<div class="sku-group" style="margin-top:14px">${t('rcMileT')}</div><div class="rc-ml">${ML.map(m => `<div class="adm-line"><span>${nameHtml(m.n, true, m.id)}<small>${t('rcMileSub', { d: m.days, s: m.stops })}</small></span><span><b>${fmtN(m.mi, 1)} mi</b></span></div>`).join('')}</div><p class="hint" style="font-size:11.5px">${t('rcMileNote')}</p>` : ''}`;
   enhanceScroller($('#rcWho'));
   $('#rcDay').onchange = e => { rcState.day = e.target.value; rcState.who = null; el.dataset.sig = ''; renderRecap(); };
@@ -1806,7 +1813,7 @@ function exportWorkCsv() {
     const s = BYID[v.store_id], m = actOf(v) || {}, d = new Date(v.created_at);
     return [d.toLocaleDateString('en-CA'), d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), v.rep_name || '', outcomeLabel(v), s.n, chainOf(s).name || '', s.a, s.c, (COUNTIES.find(c => c.k === s.k) || {}).n || '', v.cases || '',
       itemsTxt(m.items).replace(/×/g, 'x'), itemsTxt(m.swapOut).replace(/×/g, 'x'), itemsTxt(m.swapIn).replace(/×/g, 'x'), itemsTxt(m.expired).replace(/×/g, 'x'), m.expired ? (m.expUnit === 'item' ? 'items' : 'cases') : '', m.expired && expValue(m).val ? expValue(m).val.toFixed(2) : '', m.stock ? t('stock_' + m.stock) : '', (m.reasons || []).map(r => t('why_' + r)).join('; '), (m.interest || []).map(skuName).join('; '),
-      m.contact ? [m.contact.name, m.contact.phone].filter(Boolean).join(' ') : '', m.sample ? 'Yes' : '', kindOf(v) === 'unsure' ? t('uqS_' + (m.status || 'open')) : '', m.resolved ? m.resolved.by + (m.resolved.note ? ': ' + m.resolved.note : '') : m.claim ? m.claim.by : '', m.rating || '', m.fb || '', (m.fbSteps || []).map(st => t('fbStep_' + st.k) + ' (' + st.by + ')').join('; '), m.gps ? (m.gps.ok ? 'Verified' : m.gpsOk ? 'Approved by ' + m.gpsOk.by : 'Not verified (' + m.gps.why + ')') : '', m.gps?.dist ?? '', m.photos ? [...(m.photos.before || []), ...(m.photos.after || [])].map(photoUrl).filter(u => !u.startsWith('data:')).join(' ') : '', noteText(v)];
+      m.contact ? [m.contact.name, m.contact.phone].filter(Boolean).join(' ') : '', m.sample ? 'Yes' : '', kindOf(v) === 'unsure' ? t('uqS_' + (m.status || 'open')) : '', m.resolved ? m.resolved.by + (m.resolved.note ? ': ' + m.resolved.note : '') : m.claim ? m.claim.by : '', m.rating || '', m.fb || '', (m.fbSteps || []).map(st => t('fbStep_' + st.k) + ' (' + st.by + ')').join('; '), m.gps ? (m.gps.ok ? 'Verified' : m.gpsOk ? 'Approved by ' + m.gpsOk.by : m.proof === 'photo' ? 'No GPS - shelf photo proof' : 'Not verified (' + m.gps.why + ')') : '', m.gps?.dist ?? '', m.photos ? [...(m.photos.before || []), ...(m.photos.after || [])].map(photoUrl).filter(u => !u.startsWith('data:')).join(' ') : '', noteText(v)];
   });
   state.lang = L;
   const cell = x => { const v = String(x ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -2201,8 +2208,8 @@ function renderPhotos(V) {
    Within GPS_RADIUS_M of the store pin = verified. Otherwise the visit is saved but doesn't count as covered until a boss approves it. */
 const GPS_RADIUS_M = 250;
 const gpsOf = v => state.meta['order:' + v.id]?.gps || null;
-const gpsCounts = v => { const m = state.meta['order:' + v.id]; if (!m || m.deleted || !m.gps) return true; return !!(m.gps.ok || m.gpsOk); };
-const gpsPending = () => state.visits.filter(v => BYID[v.store_id] && gpsOf(v) && !gpsOf(v).ok && !state.meta['order:' + v.id].gpsOk && !state.meta['order:' + v.id].gpsNo && !state.meta['order:' + v.id].deleted).sort((a, b) => b.created_at.localeCompare(a.created_at));
+const gpsCounts = v => { const m = state.meta['order:' + v.id]; if (!m || m.deleted || !m.gps) return true; return !!(m.gps.ok || m.gpsOk || (m.proof === 'photo' && m.gps.lat == null)); };
+const gpsPending = () => state.visits.filter(v => BYID[v.store_id] && gpsOf(v) && !gpsOf(v).ok && !(state.meta['order:' + v.id].proof === 'photo' && gpsOf(v).lat == null) && !state.meta['order:' + v.id].gpsOk && !state.meta['order:' + v.id].gpsNo && !state.meta['order:' + v.id].deleted).sort((a, b) => b.created_at.localeCompare(a.created_at));
 const fmtDist = m => m == null ? '—' : m < 1000 ? Math.round(m) + ' m' : (m / 1609.34).toFixed(m < 16093 ? 1 : 0) + ' mi';
 function gpsNow(onFix) {   // watch briefly and keep the most accurate fix: done at <= 20 m, or after 4 s if <= 65 m, at most 9 s
   return new Promise(res => {
@@ -2241,6 +2248,7 @@ function gpsBadge(v) {
   const m = state.meta['order:' + v.id] || {};
   if (g.ok) return `<span class="gps-b ok" title="${t('gpsOkT')}">${ICON.pin}${g.why === 'learned' ? t('gpsLearned') : t('gpsOk')}</span>`;
   if (m.gpsOk) return `<span class="gps-b ok">${ICON.pin}${t('gpsApproved', { r: esc(m.gpsOk.by || '') })}</span>`;
+  if (m.proof === 'photo' && g.lat == null) return `<span class="gps-b proof">${ICON.cam}${t('proofBadge')}</span>`;
   return `<span class="gps-b bad">${ICON.pin}${t('gpsNo_' + g.why, { d: fmtDist(g.dist) })}</span>`;
 }
 async function gpsDecide(vid, kind) {
@@ -3053,7 +3061,7 @@ function visitModal(id, start) {
       <textarea id="fbText" maxlength="500" placeholder="${t('fbPh')}"></textarea></div>
     <label class="fld"><span id="noteLbl">${t('visitNote')}</span><textarea id="vNote" maxlength="500"></textarea></label>
     <p class="hint" id="vHint"></p>
-    <p class="gps-hint">${ICON.pin}<span>${t('gpsHint')}</span></p>
+    <p class="gps-hint">${ICON.pin}<span>${t('gpsHint')} ${t('proofHint')}</span></p>
     <div class="btn-row"><button type="button" class="btn ghost" id="vCancel">${t('cancel')}</button><button type="button" class="btn ok" id="vSave" style="flex:1">${ICON.check}${t('logVisit')}</button></div>`;
   $('#modal').hidden = false;
   const MC = $('#modalCard'); MC.onchange = null;
@@ -3119,6 +3127,16 @@ function visitModal(id, start) {
     $('#vSave').disabled = true; const saveHtml = $('#vSave').innerHTML; $('#vSave').innerHTML = ICON.pin + t('gpsChecking');
     rec.gps = await verifyAt(id, f => { const b = $('#vSave'); if (b) b.innerHTML = ICON.pin + t('gpsChecking') + ` ±${fmtDist(f.acc)}`; });
     $('#vSave').innerHTML = saveHtml;
+    const noFix = !rec.gps.ok && rec.gps.lat == null;   // no GPS at all (off, blocked, no signal)
+    if (noFix && COVER_OUTCOMES.has(KINDS[pick])) {
+      if (!shots.before.length && !shots.after.length) {   // proof required
+        $('#vSave').disabled = false;
+        toast(t('proofNeed'));
+        const pb = $('#phBox'); pb.classList.add('need'); pb.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(() => pb.classList.remove('need'), 2400);
+        return;
+      }
+      rec.proof = 'photo';
+    }
     const v = await api.addVisit(id, KINDS[pick], pick === 'sale' ? (total || null) : null, ((KIND_TAG[pick] || '') + ' ' + note).trim());
     if (pick !== 'closed' && (shots.before.length || shots.after.length)) {
       const d = new Date(), dir = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${id}`;
@@ -3137,9 +3155,10 @@ function visitModal(id, start) {
     $('#modal').hidden = true;
     refresh();
     if (state.sel === id) openStore(id);
-    const covers = COVER_OUTCOMES.has(KINDS[pick]) && rec.gps.ok;
+    const covers = COVER_OUTCOMES.has(KINDS[pick]) && (rec.gps.ok || rec.proof === 'photo');
     if (covers) { SFX.play('complete'); celebrate({ store: s.n, cases: total || 0, stars }); } else if (pick === 'unsure') SFX.play('team-complete');
-    if (!rec.gps.ok) setTimeout(() => toast(t('gpsSavedNo_' + rec.gps.why, { d: fmtDist(rec.gps.dist) })), 2600);
+    if (!rec.gps.ok && rec.proof !== 'photo') setTimeout(() => toast(t('gpsSavedNo_' + rec.gps.why, { d: fmtDist(rec.gps.dist) })), 2600);
+    if (rec.proof === 'photo') setTimeout(() => toast(t('proofSaved')), 2600);
     toast(pick === 'unsure' ? t('wUnsureSaved') : covers ? t('visitSaved') : COVER_OUTCOMES.has(KINDS[pick]) ? t('gpsPendingT') : t('attemptSaved'), { label: t('undo'), fn: async () => { await api.saveSetting('removedLog', (state.settings.removedLog || []).concat([{ at: new Date().toISOString(), by: myName(), id: state.user.id, reason: t('rmUndoReason'), visit: v, act: state.meta['order:' + v.id] || null, self: true }]).slice(-200)); await api.delVisit(v); if (state.meta['order:' + v.id]) await api.saveMeta('order:' + v.id, { deleted: true }); refresh(); if (state.sel === id) openStore(id); toast(t('undone')); } });
   };
 }

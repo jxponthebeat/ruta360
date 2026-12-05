@@ -1061,3 +1061,10 @@ select{text-overflow:ellipsis}
 @keyframes jpUp{from{opacity:0;transform:translateY(16px)}}
 .jackpot.calm .jp-rays,.jackpot.calm .jp-ring,.jackpot.calm .jp-shine{display:none}
 .jackpot.calm .jp-badge,.jackpot.calm .jp-title,.jackpot.calm .jp-store,.jackpot.calm .jp-chips,.jackpot.calm .jp-coin-big,.jackpot.calm .jp-title::after{animation:jpFade .3s ease both}
+.lu-det{font-size:12px;margin-top:2px}
+.rc-nogps{margin-top:12px;padding:10px 12px;border-radius:14px;background:rgba(255,176,32,.05);border:1px dashed rgba(255,176,32,.35)}
+.rc-nogps .sku-group{display:flex;align-items:center;gap:6px}.rc-nogps .sku-group svg{width:14px;height:14px;color:#ffcf73}
+.rc-nogps .adm-line small{display:block}
+.rc-nogps .adm-line>span.gps-b{align-self:flex-start;white-space:nowrap;height:auto;padding:3px 9px;flex:none}
+.gps-b.proof{background:rgba(124,207,255,.15);color:#7ccfff}
+.ph-box.need{border-color:#ff3347;box-shadow:0 0 0 3px rgba(255,51,71,.25);animation:fbShake .5s}
