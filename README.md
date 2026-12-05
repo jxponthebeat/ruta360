@@ -66,8 +66,8 @@ The app's sounds are real, professionally designed UI sounds from **SND** (https
 |---|---|---|---|
 | Teammate chat (`sounds/chat.mp3`) | SND01 "sine" | notification | Yasuhiro Tsuchiya |
 | Jesse's messages (`chat-boss.mp3`) | SND02 "piano" | notification | Ayako Taniguchi |
-| Genesis's messages (`chat-bossb.mp3`) | SND03 "industrial" | notification | INDUSTRIAL JP |
-| Juan's messages (`chat-dev.mp3`) | SND03 "industrial" | transition_up | INDUSTRIAL JP |
+| Genesis's messages (`chat-bossb.mp3`) | SND02 "piano" | ringtone (one phrase) | Ayako Taniguchi |
+| Juan's messages (`chat-dev.mp3`) | SND02 "piano" | toggle_on | Ayako Taniguchi |
 | Completed visit (`complete.mp3`) | SND02 "piano" | celebration | Ayako Taniguchi |
 | Teammate completed a visit (`team-complete.mp3`) | SND01 "sine" | celebration | Yasuhiro Tsuchiya |
 | Boss alerts (`alert.mp3`) | SND02 "piano" | caution | Ayako Taniguchi |

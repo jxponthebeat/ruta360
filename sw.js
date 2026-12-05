@@ -1,7 +1,7 @@
 /* Ruta360 service worker: the app and the San Joaquin County map work offline. */
-const SHELL = 'ruta360-shell-v41', TILES = 'ruta360-tiles-v2', MAPC = 'ruta360-map-v1';
+const SHELL = 'ruta360-shell-v42', TILES = 'ruta360-tiles-v2', MAPC = 'ruta360-map-v1';
 const MAPS = ['map/california.pmtiles', 'map/region.pmtiles'];
-const FILES = ['./', 'index.html', 'css/app.css?v=41', 'js/app.js?v=41', 'js/i18n.js?v=41', 'data/stores.js?v=41', 'config.js?v=41',
+const FILES = ['./', 'index.html', 'css/app.css?v=42', 'js/app.js?v=42', 'js/i18n.js?v=42', 'data/stores.js?v=42', 'config.js?v=42',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet-heat.js', 'vendor/protomaps-leaflet.js', 'vendor/supabase.js',
   'icons/icon.svg', 'logos/food4less.png', 'logos/ranchosanmiguel.png', 'logos/savemart.png', 'logos/costless.png', 'logos/lasuperior.png', 'logos/foodmaxx.png', 'logos/groceryoutlet.png', 'logos/maxxvalue.png', 'logos/totalwine.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'manifest.webmanifest', 'sounds/chat.mp3', 'sounds/chat-boss.mp3', 'sounds/chat-bossb.mp3', 'sounds/chat-dev.mp3', 'sounds/complete.mp3', 'sounds/team-complete.mp3', 'sounds/alert.mp3'];
 const mapUrl = f => new URL(f, self.registration.scope).href;
