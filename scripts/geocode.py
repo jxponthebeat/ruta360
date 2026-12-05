@@ -76,7 +76,11 @@ def photon(s):
     return None
 
 def main():
-    geo = {k: v for k, v in load_existing().items() if v.get("q") != "failed"}
+    # keep earlier finds, but look a store up again if its address changed since (each result remembers the address it used)
+    addr = {s["id"]: (s.get("g") or s.get("a") or "") + ", " + s.get("c", "") for s in STORES}
+    redo = set()   # add store ids here to force a fresh lookup of an old automatic pin
+    geo = {k: v for k, v in load_existing().items()
+           if v.get("q") != "failed" and v.get("addr", addr.get(k)) == addr.get(k) and not (k in redo and "addr" not in v)}
     todo = [s for s in STORES if s["id"] not in geo]
     print(f"{len(STORES)} stores, {len(todo)} to locate")
     if todo:
@@ -95,6 +99,9 @@ def main():
             time.sleep(0.4)
         geo[s["id"]] = r or {"q": "failed", "src": "none"}
         print(f"  {i + 1}/{len(todo)} {s['n']}: {geo[s['id']].get('src')}")
+    for k, v in geo.items():
+        if k in addr:
+            v["addr"] = addr[k]
     ok = sum(1 for v in geo.values() if v.get("q") != "failed")
     print(f"Located {ok} of {len(STORES)}")
     with open(OUT, "w") as f:

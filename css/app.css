@@ -1005,3 +1005,11 @@ select{text-overflow:ellipsis}
 .rc-sub{display:flex;flex-wrap:wrap;gap:4px;align-items:center;color:var(--mute)}
 /* map lines: don't let the global icon size (svg 20px) shrink Leaflet's drawing layer */
 .leaflet-overlay-pane svg,.leaflet-pane > svg{width:auto;height:auto;max-width:none;fill:initial;stroke:initial;stroke-width:initial}
+/* names stay readable on white (selected) chips */
+.chip.on .nm{color:#0a0a0b;-webkit-text-fill-color:#0a0a0b}
+.chip.on .nm-boss,.chip.on .nm-bossb,.chip.on .nm-dev{background:none;animation:none;filter:none}
+.chip.on .nm-boss{color:#8a6400;-webkit-text-fill-color:#8a6400}
+.chip.on .nm-bossb{color:#0060a8;-webkit-text-fill-color:#0060a8}
+.chip.on .nm-dev{color:#c40018;-webkit-text-fill-color:#c40018}
+.chip.on small{color:#0a0a0b;opacity:.6}
+.chip.on .role-tag{filter:none}
