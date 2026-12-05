@@ -60,16 +60,16 @@ Leaflet 1.9.4 · leaflet.heat · protomaps-leaflet + PMTiles offline map (OpenSt
 **Español (resumen):** Sube la carpeta a un repo **privado** de GitHub y publícalo gratis con Cloudflare Pages o Netlify. Para sincronizar en vivo, crea un proyecto gratis en Supabase, pega `supabase/schema.sql` en el SQL Editor, invita a cada vendedor y copia la URL y la clave *anon* en `config.js`. En iPhone: Safari → Compartir → Agregar a inicio.
 
 ## Sound effects
-The app's sounds are real, professionally designed UI sounds from **SND** (https://snd.dev/), a free UI sound library by Dentsu's Customer Experience Creative Center, made with human sound designers. SND's sounds are free for commercial and non-commercial use; copyright stays with the credited designers.
+All app sounds are real recorded sound files (no generated tones are played).
 
-| App sound | SND kit | Sound | Designer |
-|---|---|---|---|
-| Teammate chat (`sounds/chat.mp3`) | SND01 "sine" | notification | Yasuhiro Tsuchiya |
-| Jesse's messages (`chat-boss.mp3`) | SND02 "piano" | notification | Ayako Taniguchi |
-| Genesis's messages (`chat-bossb.mp3`) | SND02 "piano" | ringtone (one phrase) | Ayako Taniguchi |
-| Juan's messages (`chat-dev.mp3`) | SND02 "piano" | toggle_on | Ayako Taniguchi |
-| Completed visit (`complete.mp3`) | SND02 "piano" | celebration | Ayako Taniguchi |
-| Teammate completed a visit (`team-complete.mp3`) | SND01 "sine" | celebration | Yasuhiro Tsuchiya |
-| Boss alerts (`alert.mp3`) | SND02 "piano" | caution | Ayako Taniguchi |
+| App sound | File | Source |
+|---|---|---|
+| Teammate chat | `sounds/chat.mp3` | Mixkit, "Bubble pop up alert notification" (#2357) |
+| Genesis's messages | `sounds/chat-bossb.mp3` | Mixkit, "Interface option select" (#2573) |
+| Juan's messages | `sounds/chat-dev.mp3` | Mixkit, "Software interface back" (#2575) |
+| Completed visit (jackpot) | `sounds/complete.mp3` | Mixkit, "Slot machine win alert" (#1931) |
+| Jesse's messages | `sounds/chat-boss.mp3` | SND02 "piano" notification, Ayako Taniguchi (snd.dev, Dentsu) |
+| Teammate completed a visit | `sounds/team-complete.mp3` | SND01 "sine" celebration, Yasuhiro Tsuchiya (snd.dev) |
+| Boss alerts | `sounds/alert.mp3` | SND02 "piano" caution, Ayako Taniguchi (snd.dev) |
 
-The clips were cut from SND's audio sprites (snd-lib v1.2.4 on npm), faded and volume-matched. If a file is missing, the app falls back to a built-in Web Audio sound. To swap a sound, replace the MP3 with the same name.
+Mixkit sounds are used under the Mixkit Sound Effects Free License (https://mixkit.co/license/), free for commercial use, no attribution required. SND sounds are free for commercial use; copyright stays with the credited designers. Clips were trimmed, faded and volume-matched. To change a sound, replace the MP3 with the same name.

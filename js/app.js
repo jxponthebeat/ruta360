@@ -1104,11 +1104,97 @@ const SFX = (() => {
   return { play, on };
 })();
 
-function celebrate() {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const box = document.createElement('div'); box.className = 'celebrate';
-  box.innerHTML = `<div class="cel-badge">${ICON.check}</div>` + Array.from({ length: 18 }, (_, i) => `<i style="--a:${i * 20}deg;--d:${60 + (i % 3) * 22}px;--c:${['#3ddc84', '#ffe500', '#ff3347', '#2fb6ff'][i % 4]}"></i>`).join('');
-  document.body.appendChild(box); setTimeout(() => box.remove(), 1300);
+function celebrate(info) {   // casino "jackpot": canvas particle system (coin fountain + coin rain with 3D flip, confetti ribbons, glitter), shockwave, gold banner
+  info = info || {};
+  document.querySelector('.jackpot')?.remove();
+  try { navigator.vibrate && navigator.vibrate([20, 30, 20, 30, 20, 60, 90]); } catch {}
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const box = document.createElement('div'); box.className = 'jackpot' + (reduce ? ' calm' : '');
+  const stars = info.stars ? `<span class="jp-chip jp-stars">${'★'.repeat(info.stars)}<i>${'★'.repeat(5 - info.stars)}</i></span>` : '';
+  const cases = info.cases ? `<span class="jp-chip">+<b class="jp-count" data-to="${+info.cases}">0</b> ${t('casesWord')}</span>` : '';
+  box.innerHTML = `<div class="jp-flash"></div><div class="jp-rays"></div><div class="jp-rays jp-rays2"></div><canvas class="jp-cv"></canvas>
+    <div class="jp-center">
+      <div class="jp-ring"></div><div class="jp-ring jp-ring2"></div>
+      <div class="jp-badge"><div class="jp-coin-big"><div class="jp-shine"></div><span>${ICON.check}</span></div></div>
+      <div class="jp-title" data-text="${esc(t('jpTitle'))}">${esc(t('jpTitle'))}</div>
+      ${info.store ? `<div class="jp-store">${esc(info.store)}</div>` : ''}
+      ${stars || cases ? `<div class="jp-chips">${cases}${stars}</div>` : ''}
+    </div>`;
+  document.body.appendChild(box);
+  const DUR = reduce ? 1500 : 3200;
+  let raf = 0;
+  const close = () => { if (box.classList.contains('out')) return; box.classList.add('out'); setTimeout(() => { cancelAnimationFrame(raf); box.remove(); }, 500); };
+  box.addEventListener('click', close);
+  setTimeout(close, DUR);
+  // count-up on the cases number
+  const cnt = box.querySelector('.jp-count');
+  if (cnt) { const to = +cnt.dataset.to, t0 = performance.now() + 550; const step = now => { const k = Math.min(1, Math.max(0, (now - t0) / 700)); cnt.textContent = fmtC(Math.round(to * (1 - Math.pow(1 - k, 3)))); if (k < 1 && box.isConnected) requestAnimationFrame(step); }; requestAnimationFrame(step); }
+  if (reduce) return;
+  // ---- particles
+  const cv = box.querySelector('.jp-cv'), ctx = cv.getContext('2d');
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  let W = 0, H = 0;
+  const size = () => { W = innerWidth; H = innerHeight; cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px'; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); };
+  size();
+  // pre-rendered coin face (metallic gradient, rim, engraved $, highlight)
+  const CR = 22, SZ = CR * 2 + 2;
+  const drawCoin = (shade) => {   // metallic gradient, rim, engraved $, highlight; shade darkens it as it turns edge-on
+    const cvs = document.createElement('canvas'); cvs.width = cvs.height = Math.ceil(SZ * dpr); const g = cvs.getContext('2d'); g.scale(dpr, dpr); const c = CR + 1;
+    const mix = (hex) => { const n = parseInt(hex.slice(1), 16), f = shade; return `rgb(${Math.round((n >> 16) * f)},${Math.round(((n >> 8) & 255) * f)},${Math.round((n & 255) * f)})`; };
+    const gr = g.createRadialGradient(c - 7, c - 8, 2, c, c, CR); gr.addColorStop(0, mix('#fff8d0')); gr.addColorStop(.35, mix('#ffd447')); gr.addColorStop(.75, mix('#e09e00')); gr.addColorStop(1, mix('#9c6400'));
+    g.fillStyle = gr; g.beginPath(); g.arc(c, c, CR, 0, 7); g.fill();
+    g.lineWidth = 2.2; g.strokeStyle = mix('#b87800'); g.beginPath(); g.arc(c, c, CR - 4, 0, 7); g.stroke();
+    g.lineWidth = 1; g.strokeStyle = `rgba(255,248,210,${.8 * shade})`; g.beginPath(); g.arc(c, c, CR - 1, Math.PI * 1.05, Math.PI * 1.7); g.stroke();
+    g.font = `900 ${CR * 1.05}px Inter, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = `rgba(255,240,180,${.55 * shade})`; g.fillText('$', c + .8, c + 1.6); g.fillStyle = mix('#8a5600'); g.fillText('$', c, c + .8);
+    return cvs;
+  };
+  const COINS = [.55, .66, .77, .88, 1].map(drawCoin);
+  const R = (a, b) => a + Math.random() * (b - a);
+  const cx = () => W / 2, cy = () => Math.min(H * .44, H / 2 - 40);
+  const P = [];
+  // coin fountain from the badge (payout), then coin rain from the top
+  for (let i = 0; i < 26; i++) P.push({ k: 'coin', x: cx() + R(-20, 20), y: cy(), vx: R(-340, 340), vy: R(-980, -560), s: R(.55, 1.05), ph: R(0, 6.28), sp: R(9, 18), rot: R(-.4, .4), t0: R(0, .25) });
+  for (let i = 0; i < 34; i++) P.push({ k: 'coin', x: R(0, W), y: R(-260, -40), vx: R(-40, 40), vy: R(60, 220), s: R(.45, .95), ph: R(0, 6.28), sp: R(7, 15), rot: R(-.4, .4), t0: R(.25, 1.3) });
+  // confetti ribbons: burst from badge + two side cannons
+  const CC = ['#ffd23f', '#ff3347', '#3ddc84', '#ffffff', '#ffb020', '#2fb6ff'];
+  for (let i = 0; i < 90; i++) { const a = R(0, 6.28), v = R(320, 820); P.push({ k: 'conf', x: cx(), y: cy(), vx: Math.cos(a) * v, vy: Math.sin(a) * v - 200, w: R(6, 11), h: R(10, 18), c: CC[i % CC.length], rot: R(0, 6.28), vr: R(-10, 10), wob: R(0, 6.28), ws: R(6, 12), t0: R(0, .08) }); }
+  for (const side of [0, 1]) for (let i = 0; i < 45; i++) P.push({ k: 'conf', x: side ? W + 10 : -10, y: H * R(.55, .8), vx: (side ? -1 : 1) * R(380, 900), vy: R(-1050, -650), w: R(6, 10), h: R(10, 16), c: CC[i % CC.length], rot: R(0, 6.28), vr: R(-12, 12), wob: R(0, 6.28), ws: R(6, 12), t0: R(.12, .3) });
+  // glitter
+  for (let i = 0; i < 60; i++) P.push({ k: 'glit', x: cx() + R(-W * .45, W * .45), y: cy() + R(-H * .35, H * .35), r: R(.8, 2.4), ph: R(0, 6.28), sp: R(4, 9), t0: R(.1, 1.6), life: R(.6, 1.4) });
+  let last = performance.now(); const T0 = last;
+  const frame = now => {
+    const dt = Math.min(.033, (now - last) / 1000); last = now; const el = (now - T0) / 1000;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    for (const p of P) {
+      if (el < p.t0) continue;
+      if (p.k === 'coin') {
+        p.vy += 1500 * dt; p.vx *= .995; p.x += p.vx * dt; p.y += p.vy * dt; p.ph += p.sp * dt;
+        if (p.y > H + 60) continue;
+        const sx = Math.abs(Math.cos(p.ph)), img = COINS[Math.min(4, Math.floor(sx * 5))];
+        const c = Math.cos(p.rot), sn = Math.sin(p.rot), kx = Math.max(.08, sx) * p.s, ky = p.s;
+        ctx.setTransform(dpr * c * kx, dpr * sn * kx, -dpr * sn * ky, dpr * c * ky, dpr * p.x, dpr * p.y);
+        ctx.drawImage(img, -CR - 1, -CR - 1, SZ, SZ);
+      } else if (p.k === 'conf') {
+        p.vy += 900 * dt; p.vx *= Math.pow(.18, dt); p.vy *= Math.pow(.35, dt); p.vy = Math.min(p.vy, 260);
+        p.wob += p.ws * dt; p.rot += p.vr * dt; p.x += (p.vx + Math.sin(p.wob) * 40) * dt; p.y += p.vy * dt;
+        if (p.y > H + 30) continue;
+        const c = Math.cos(p.rot), sn = Math.sin(p.rot), ky = Math.cos(p.wob);
+        ctx.setTransform(dpr * c, dpr * sn, -dpr * sn * ky, dpr * c * ky, dpr * p.x, dpr * p.y);
+        ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+      } else {
+        const a = el - p.t0; if (a > p.life) continue;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const k = Math.sin(Math.PI * a / p.life), tw = .5 + .5 * Math.sin(p.ph + a * p.sp * 6);
+        ctx.globalAlpha = k * tw; ctx.fillStyle = '#fff6cf';
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+        ctx.fillRect(p.x - p.r * 3, p.y - .5, p.r * 6, 1); ctx.fillRect(p.x - .5, p.y - p.r * 3, 1, p.r * 6);
+        ctx.globalAlpha = 1;
+      }
+    }
+    if (box.isConnected) raf = requestAnimationFrame(frame);
+  };
+  raf = requestAnimationFrame(frame);
 }
 
 /* ---------- expired product value loss. Cases are valued at the case price; single items at case price / units per case. */
@@ -3052,7 +3138,7 @@ function visitModal(id, start) {
     refresh();
     if (state.sel === id) openStore(id);
     const covers = COVER_OUTCOMES.has(KINDS[pick]) && rec.gps.ok;
-    if (covers) { SFX.play('complete'); celebrate(); } else if (pick === 'unsure') SFX.play('team-complete');
+    if (covers) { SFX.play('complete'); celebrate({ store: s.n, cases: total || 0, stars }); } else if (pick === 'unsure') SFX.play('team-complete');
     if (!rec.gps.ok) setTimeout(() => toast(t('gpsSavedNo_' + rec.gps.why, { d: fmtDist(rec.gps.dist) })), 2600);
     toast(pick === 'unsure' ? t('wUnsureSaved') : covers ? t('visitSaved') : COVER_OUTCOMES.has(KINDS[pick]) ? t('gpsPendingT') : t('attemptSaved'), { label: t('undo'), fn: async () => { await api.saveSetting('removedLog', (state.settings.removedLog || []).concat([{ at: new Date().toISOString(), by: myName(), id: state.user.id, reason: t('rmUndoReason'), visit: v, act: state.meta['order:' + v.id] || null, self: true }]).slice(-200)); await api.delVisit(v); if (state.meta['order:' + v.id]) await api.saveMeta('order:' + v.id, { deleted: true }); refresh(); if (state.sel === id) openStore(id); toast(t('undone')); } });
   };
@@ -3237,7 +3323,7 @@ function bind() {
     const fbb = tgt.closest('[data-fb]'); if (fbb) { fbAct(fbb.dataset.fb, fbb.dataset.v); return; }
     const gf = tgt.closest('[data-geofind]'); if (gf) { geoFindOne(gf.dataset.geofind, gf); return; }
     const uq = tgt.closest('[data-uq]'); if (uq) { unsureAct(uq.dataset.uq, uq.dataset.v); return; }
-    const sfx = tgt.closest('[data-sfx]'); if (sfx) { SFX.play(sfx.dataset.sfx); if (sfx.dataset.sfx === 'complete') celebrate(); return; }
+    const sfx = tgt.closest('[data-sfx]'); if (sfx) { SFX.play(sfx.dataset.sfx); if (sfx.dataset.sfx === 'complete') celebrate({ store: 'Food 4 Less #3', cases: 6, stars: 5 }); return; }
     const qd = tgt.closest('[data-qbdl]'); if (qd) { qbAction(qd.dataset.qbdl); return; }
     if (tgt.closest('#qbGo')) { go('admin'); setTimeout(() => $('#qbCard')?.scrollIntoView({ behavior: 'smooth' }), 150); return; }
     const dm = tgt.closest('[data-delmsg]'); if (dm) { api.saveMeta(dm.dataset.delmsg, { deleted: true }).then(renderChat); return; }

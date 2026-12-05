@@ -11,4 +11,4 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 Third-party: Leaflet (BSD-2-Clause), leaflet.heat (BSD-2-Clause), supabase-js (MIT). Map data © OpenStreetMap contributors (ODbL).
 
 
-Third-party audio: files in sounds/ come from SND (https://snd.dev/) by Dentsu Inc. They are free to use, including commercially; copyright belongs to the credited sound designers (Yasuhiro Tsuchiya, Ayako Taniguchi). They are not covered by the license above.
+Third-party audio: some files in sounds/ come from Mixkit (https://mixkit.co/, Mixkit Sound Effects Free License); the rest come from SND (https://snd.dev/) by Dentsu Inc. They are free to use, including commercially; copyright belongs to the credited sound designers (Yasuhiro Tsuchiya, Ayako Taniguchi). They are not covered by the license above.
