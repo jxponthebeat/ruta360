@@ -1,5 +1,5 @@
 /* Ruta360 — El Cejas territory, route and revenue manager.
-   Open-source stack: Leaflet + OpenStreetMap/CARTO tiles, leaflet.heat, Nominatim/Photon geocoding,
+   Open-source stack: Leaflet + OpenStreetMap data (offline PMTiles + online tiles), leaflet.heat, Nominatim/Photon geocoding,
    optional Supabase (open-source Postgres + realtime) for live team sync. MIT licensed. */
 (() => {
 'use strict';
