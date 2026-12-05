@@ -12,7 +12,7 @@ import csv, io, json, os, re, sys, time, urllib.parse, urllib.request, uuid
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STORES = json.load(open(os.path.join(ROOT, "data", "stores.json")))
 OUT = os.path.join(ROOT, "data", "geo.js")
-BBOX = (37.40, 38.36, -121.70, -120.80)  # s, n, w, e
+BBOX = (37.05, 38.80, -121.75, -120.35)  # s, n, w, e: San Joaquin, Stanislaus, Sacramento
 UA = "Ruta360-geocoder/1.0 (El Cejas sales app; GitHub Action)"
 
 def inbox(lat, lng):

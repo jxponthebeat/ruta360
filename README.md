@@ -6,9 +6,11 @@ A free, open-source HTML app for the El Cejas San Joaquin County sales team. It 
 - **Route**: a **Next Best Stop** card that recalculates after every visit, including your teammates' visits. Routes are optimized for the shortest drive (nearest-neighbor plus 2-opt). Google Maps links are split into legs of 10 stops, and you can copy the route, the addresses, or a CSV for Google My Maps.
 - **15-day check-ins**: when a store is serviced it turns green. After 15 days (you can change this) it comes back with the task *"see how everything is going, ask if they need more product, and remind them to reach out to us with any issues."*
 - **$$$ money-flow target**: each store shows how many more cases it needs to reach the High-tier pace (10+ cases every 13 weeks) and what that works out to per visit.
+- **Offline backup map**: all of California (cities, highways, main roads) plus every street in the three counties, saved on each phone. It switches on by itself when signal drops, or tap the Offline map button.
+- **Team chat** on the Team tab, live for everyone signed in (no extra database setup).
 - **Priority**, **Sales $** and **Team** tabs, plus a data-quality report. The app is in English and Spanish.
 
-Data comes from *El Cejas San Joaquin County Sales Team Field Guide* (Donaghy order report, 2026 weeks 1–47): 268 locations and 4,449.04 net cases. Nothing was invented. Addresses that can't be found on the map are flagged so someone can place the pin by hand.
+Data comes from the *El Cejas Sales Team Field Guides* for San Joaquin (268 locations), Stanislaus (184) and Sacramento (107) counties: Donaghy order report, 2026 weeks 1–47, 559 locations in all. Nothing was invented. Addresses that can't be found on the map are flagged so someone can place the pin by hand.
 
 ## 1. Put it online (free)
 

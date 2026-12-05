@@ -5,8 +5,8 @@ Use a computer (Mac or PC). Once it's live, the app works on every phone.
 **Already done for you:** your Supabase project URL and publishable key are in `config.js`, so team sync is wired up.
 
 **What the build does for you:** every time you upload, GitHub runs an automatic step that:
-- looks up all 268 store addresses in advance (US Census + OpenStreetMap), so pins show up instantly, and
-- builds the **offline map** of San Joaquin County (OpenStreetMap data), which each phone saves so the map works with no signal.
+- looks up all 559 store addresses in advance (US Census + OpenStreetMap), so pins show up instantly, and
+- builds the **offline backup map** (OpenStreetMap data): all of California at city and highway level, plus every street in San Joaquin, Stanislaus and Sacramento. Each phone saves it so the map works with no signal.
 
 ---
 

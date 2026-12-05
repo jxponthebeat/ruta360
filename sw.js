@@ -1,19 +1,25 @@
 /* Ruta360 service worker: the app and the San Joaquin County map work offline. */
-const SHELL = 'ruta360-shell-v7', TILES = 'ruta360-tiles-v2', MAPC = 'ruta360-map-v1';
-const MAPF = 'map/sanjoaquin.pmtiles';
-const FILES = ['./', 'index.html', 'css/app.css?v=7', 'js/app.js?v=7', 'js/i18n.js?v=7', 'data/stores.js?v=7', 'config.js?v=7',
+const SHELL = 'ruta360-shell-v9', TILES = 'ruta360-tiles-v2', MAPC = 'ruta360-map-v1';
+const MAPS = ['map/california.pmtiles', 'map/region.pmtiles'];
+const FILES = ['./', 'index.html', 'css/app.css?v=9', 'js/app.js?v=9', 'js/i18n.js?v=9', 'data/stores.js?v=9', 'config.js?v=9',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet-heat.js', 'vendor/protomaps-leaflet.js', 'vendor/supabase.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'manifest.webmanifest'];
-const mapUrl = () => new URL(MAPF, self.registration.scope).href;
-let mapBlob = null, saving = null;
+const mapUrl = f => new URL(f, self.registration.scope).href;
+const blobs = {}; let saving = null;
 
+// Save both offline map files; re-download when the monthly rebuild changes their size.
 async function cacheMap() {
   if (saving) return saving;
   saving = (async () => {
     const c = await caches.open(MAPC);
-    if (await c.match(mapUrl())) return;
-    const r = await fetch(mapUrl(), { cache: 'no-store' });
-    if (r.status === 200) await c.put(mapUrl(), r);
+    for (const f of MAPS) {
+      const u = mapUrl(f), hit = await c.match(u);
+      let size = null;
+      try { const h = await fetch(u, { method: 'HEAD', cache: 'no-store' }); if (!h.ok) continue; size = +h.headers.get('content-length') || null; } catch { continue; }
+      if (hit && (!size || +hit.headers.get('content-length') === size)) continue;
+      const r = await fetch(u, { cache: 'no-store' });
+      if (r.status === 200) { await c.put(u, r); delete blobs[u]; }
+    }
   })().catch(() => {}).finally(() => { saving = null; });
   return saving;
 }
@@ -25,23 +31,25 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('message', e => { if (e.data === 'cache-map') e.waitUntil(cacheMap()); });
 
-async function serveMap(req) {
+async function serveMap(req, u) {
   const c = await caches.open(MAPC);
-  const hit = await c.match(mapUrl());
+  const hit = await c.match(u);
   if (!hit) { cacheMap(); return fetch(req); }
-  if (!mapBlob) mapBlob = await hit.blob();
+  if (!blobs[u]) blobs[u] = await hit.blob();
+  const blob = blobs[u];
   const m = /bytes=(\d+)-(\d*)/.exec(req.headers.get('range') || '');
-  if (!m) return new Response(mapBlob, { status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': mapBlob.size, 'Accept-Ranges': 'bytes' } });
-  const start = +m[1], end = m[2] ? Math.min(+m[2], mapBlob.size - 1) : mapBlob.size - 1;
-  return new Response(mapBlob.slice(start, end + 1), { status: 206, headers: {
+  if (!m) return new Response(blob, { status: 200, headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': blob.size, 'Accept-Ranges': 'bytes' } });
+  const start = +m[1], end = m[2] ? Math.min(+m[2], blob.size - 1) : blob.size - 1;
+  return new Response(blob.slice(start, end + 1), { status: 206, headers: {
     'Content-Type': 'application/octet-stream', 'Content-Length': String(end - start + 1),
-    'Content-Range': `bytes ${start}-${end}/${mapBlob.size}`, 'Accept-Ranges': 'bytes' } });
+    'Content-Range': `bytes ${start}-${end}/${blob.size}`, 'Accept-Ranges': 'bytes' } });
 }
 
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET') return;
-  if (u.origin === location.origin && u.pathname.endsWith('/' + MAPF)) { e.respondWith(serveMap(e.request)); return; }
+  const mf = MAPS.find(f => u.origin === location.origin && u.pathname.endsWith('/' + f));
+  if (mf) { e.respondWith(serveMap(e.request, mapUrl(mf))); return; }
   if (/supabase\.co|nominatim|photon/.test(u.hostname)) return;            // live data: always network
   if (/tile\.openstreetmap\.org|arcgisonline\.com/.test(u.hostname)) {      // online fallback tiles: cache as you browse
     e.respondWith(caches.open(TILES).then(async c => {

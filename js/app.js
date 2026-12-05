@@ -9,8 +9,8 @@ const BASE = window.RUTA_STORES || [];
 const PREGEO = window.RUTA_GEO || {};
 const META = window.RUTA_META || {};
 const CFG = window.RUTA_CONFIG || {};
-const BBOX = { s: 37.45, n: 38.33, w: -121.65, e: -120.85 };
-const CENTER = [37.93, -121.27];
+const BBOX = { s: 37.05, n: 38.80, w: -121.75, e: -120.35 };   // San Joaquin + Stanislaus + Sacramento
+const CENTER = [37.95, -121.15];
 const TIER_W = { high: 1, med: .6, low: .3, opp: .5 };
 const TIERS = ['high', 'med', 'low', 'opp'];
 const COVER_OUTCOMES = new Set(['order', 'noorder', 'followup']);
@@ -19,13 +19,21 @@ const TARGET_Y = 25;      // ... or 25+ cases in the year
 const ROAD = 1.3, MPH = 28;
 const TOP_N = 20;         // $ badge on the top spenders
 const LS = 'ruta360.';
+const COUNTIES = [{ k: 'sj', n: 'San Joaquin' }, { k: 'stan', n: 'Stanislaus' }, { k: 'sac', n: 'Sacramento' }];
 const REGIONS = [
-  { k: 'stkn', c: '#4aa3ff' }, { k: 'stkc', c: '#ff3347' }, { k: 'stks', c: '#ff9f1a' },
-  { k: 'north', c: '#b07cff' }, { k: 'south', c: '#22d3a6' }, { k: 'west', c: '#f5c542' },
+  { k: 'stkn', c: '#4aa3ff', co: 'sj' }, { k: 'stkc', c: '#ff3347', co: 'sj' }, { k: 'stks', c: '#ff9f1a', co: 'sj' },
+  { k: 'north', c: '#b07cff', co: 'sj' }, { k: 'south', c: '#22d3a6', co: 'sj' }, { k: 'west', c: '#f5c542', co: 'sj' },
+  { k: 'mod', c: '#ff6fb1', co: 'stan' }, { k: 'ctur', c: '#36d1dc', co: 'stan' }, { k: 'seast', c: '#a3e635', co: 'stan' }, { k: 'swest', c: '#e879f9', co: 'stan' },
+  { k: 'sacc', c: '#60a5fa', co: 'sac' }, { k: 'sacs', c: '#34d399', co: 'sac' }, { k: 'sacne', c: '#fca5a5', co: 'sac' },
 ];
 const REG_C = Object.fromEntries(REGIONS.map(r => [r.k, r.c]));
 const CITY_REG = { 'French Camp': 'stks', Lodi: 'north', Acampo: 'north', Woodbridge: 'north', Lockeford: 'north', Clements: 'north', Victor: 'north', Thornton: 'north', Linden: 'north',
-  Manteca: 'south', Lathrop: 'south', Ripon: 'south', Escalon: 'south', Tracy: 'west' };
+  Manteca: 'south', Lathrop: 'south', Ripon: 'south', Escalon: 'south', Tracy: 'west',
+  Modesto: 'mod', Salida: 'mod', Empire: 'mod', Ceres: 'ctur', Turlock: 'ctur', Keyes: 'ctur', Denair: 'ctur', Hughson: 'ctur',
+  Oakdale: 'seast', Riverbank: 'seast', Waterford: 'seast', Patterson: 'swest', Newman: 'swest', 'Crows Landing': 'swest', Westley: 'swest', Grayson: 'swest',
+  Sacramento: 'sacc', Galt: 'sacs', 'Elk Grove': 'sacs', Herald: 'sacs', 'Walnut Grove': 'sacs', Isleton: 'sacs',
+  'Citrus Heights': 'sacne', Folsom: 'sacne', 'Rio Linda': 'sacne', 'North Highlands': 'sacne', Elverta: 'sacne', Carmichael: 'sacne', Antelope: 'sacne', 'Fair Oaks': 'sacne', Orangevale: 'sacne', 'Rancho Cordova': 'sacne' };
+const countyOfCity = c => { const r = CITY_REG[c]; return r ? REGIONS.find(x => x.k === r).co : (c === 'Stockton' ? 'sj' : null); };
 
 /* ---------- tiny helpers ---------- */
 const $ = (s, el = document) => el.querySelector(s);
@@ -51,6 +59,13 @@ const ICON = {
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
   phone: '<svg viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z"/></svg>',
+  undo: '<svg viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M4.5 10A8 8 0 1 1 6 16.5"/></svg>',
+  bag: '<svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2L5 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
+  offline: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M8.5 5.6A7 7 0 0 1 19 11a4 4 0 0 1 1.7 7.4M16 19H7a5 5 0 0 1-2.2-9.5"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24"><path d="M7 19a5 5 0 1 1 1.2-9.9A6.5 6.5 0 0 1 20.5 12 3.5 3.5 0 0 1 18 19H7Z"/><path d="M12 11v5m-2.5-2.5L12 16l2.5-2.5"/></svg>',
   money: '<svg viewBox="0 0 24 24"><path d="M12 3v18M16.5 7.5c0-1.7-2-3-4.5-3s-4.5 1.3-4.5 3 2 2.6 4.5 3 4.5 1.3 4.5 3-2 3-4.5 3-4.5-1.3-4.5-3"/></svg>',
 };
 
@@ -63,7 +78,7 @@ const state = {
   filters: { q: '', city: '', region: '', pri: new Set(), more: new Set(), sort: 'y' },
   route: ls.get('route', { ids: [], skipped: [], startMode: 'gps', mode: 'eff', tiers: 'all' }),
   gps: null, sel: null, priSeg: 'all', heat: ls.get('heat', true), layer: 'streets',
-  sync: 'local', online: 1, zones: ls.get('zones', true), tableSort: { k: 'y', d: -1 },
+  sync: 'local', online: 1, zones: ls.get('zones', true), county: ls.get('county', ''), tableSort: { k: 'y', d: -1 },
 };
 state.prefs = ls.get('prefs', {});
 if (!state.user.id) state.user.id = uid();
@@ -87,7 +102,7 @@ function applyI18n() {
 let STORES = [], BYID = {}, PRODUCTS = [], TOP_PRODUCTS = [], RANK = {};
 function buildStores() {
   const added = Object.entries(state.meta).filter(([, m]) => m && m.added && m.n).map(([id, m]) => ({
-    id, n: m.n, a: m.a || '', g: m.a || '', c: m.c || '', t: m.t || terrFor(m.c), st: 'verify', r: 0, y: 0, e: 0, p: [], pr: 'opp', f: [], i: [], added: true,
+    id, n: m.n, a: m.a || '', g: m.a || '', c: m.c || '', t: m.t || terrFor(m.c), k: m.k || countyOfCity(m.c) || 'sj', st: 'verify', r: 0, y: 0, e: 0, p: [], pr: 'opp', f: [], i: [], added: true,
   }));
   STORES = BASE.concat(added);
   BYID = Object.fromEntries(STORES.map(s => [s.id, s]));
@@ -104,24 +119,37 @@ function mergePregeo() {   // locations found ahead of time by the GitHub Action
     if (!cur || cur.q === 'failed' || (cur.src !== 'manual' && cur.q !== 'manual' && cur.q === 'street' && g.q === 'exact')) state.geo[id] = g;
   }
 }
-function terrFor(c) { const s = BASE.find(x => x.c.toLowerCase() === String(c || '').toLowerCase()); return s ? s.t : 'Stockton Metro'; }
+function terrFor(c) { const s = BASE.find(x => x.c.toLowerCase() === String(c || '').toLowerCase()); return s ? s.t : 'San Joaquin'; }
 function regionOf(s) {
   if (CITY_REG[s.c]) return CITY_REG[s.c];
   if (s.c === 'Stockton') { const c = ll(s.id); if (!c) return 'stkc'; return c[0] >= 37.99 ? 'stkn' : c[0] < 37.94 ? 'stks' : 'stkc'; }
-  const t_ = s.t || terrFor(s.c); return t_ === 'North County' ? 'north' : t_ === 'South County' ? 'south' : t_ === 'Tracy / West' ? 'west' : 'stkc';
+  return ({ stan: 'mod', sac: 'sacc' })[s.k] || 'stkc';
 }
+const VIEW = () => state.county ? STORES.filter(s => s.k === state.county) : STORES;
+const viewRegions = () => state.county ? REGIONS.filter(r => r.co === state.county) : REGIONS;
 const regName = k => t('reg_' + k);
 function priceOf(p) { const v = parseFloat(state.settings.prices?.[p]); return isNaN(v) ? null : v; }
 function revenueOf(s) { let r = 0, any = false; for (const [p, , y] of s.p) { const pr = priceOf(p); if (pr != null) { r += pr * y; any = true; } } return any ? r : null; }
 function rankSpenders() {
   const priced = PRODUCTS.some(([p]) => priceOf(p) != null);
   const val = s => priced ? (revenueOf(s) || 0) : s.y;
-  RANK = {};
-  [...STORES].filter(s => s.y > 0).sort((a, b) => val(b) - val(a)).forEach((s, i) => { RANK[s.id] = i + 1; });
+  RANK = {};   // ranked within each county so every county has its own top spenders
+  for (const co of COUNTIES) STORES.filter(s => s.k === co.k && s.y > 0).sort((a, b) => val(b) - val(a)).forEach((s, i) => { RANK[s.id] = i + 1; });
 }
 
 /* visits */
-function visitsFor(id) { return state.visits.filter(v => v.store_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at)); }
+/* memo: rebuilt whenever data changes (bump), so 500+ stores stay fast on phones */
+let GEN = 0; const MEMO = { vgen: -1, vidx: {}, tgen: -1, tasks: {} };
+const bump = () => { GEN++; };
+function visitsFor(id) {
+  if (MEMO.vgen !== GEN) {
+    MEMO.vidx = {};
+    for (const v of state.visits) (MEMO.vidx[v.store_id] ||= []).push(v);
+    for (const k in MEMO.vidx) MEMO.vidx[k].sort((a, b) => b.created_at.localeCompare(a.created_at));
+    MEMO.vgen = GEN;
+  }
+  return MEMO.vidx[id] || [];
+}
 const RECHECK = '#recheck';
 const isRecheck = v => v.outcome === 'closed' && String(v.note || '').startsWith(RECHECK);
 function lastCover(id) {   // newest serviced visit, unless someone marked "not sure" after it
@@ -154,6 +182,10 @@ function topProducts(s, n = 3) { return [...s.p].sort((a, b) => b[2] - a[2]).fil
 
 /* tasks: what needs to be done at this store */
 function tasksFor(s) {
+  if (MEMO.tgen !== GEN) { MEMO.tasks = {}; MEMO.tgen = GEN; }
+  return MEMO.tasks[s.id] ||= tasksForRaw(s);
+}
+function tasksForRaw(s) {
   const out = [], ci = coverInfo(s.id), tp = topProducts(s).join(', ') || 'Original Michelada Mix';
   const pc = pace(s), g = state.geo[s.id];
   if (ci.due) out.push({ k: 'follow', strong: true, txt: t('tFollow') });
@@ -384,7 +416,7 @@ async function startLive() {
     const [v, g, m, s] = await Promise.all([
       sb.from('ruta_visits').select('*').gte('created_at', since).order('created_at', { ascending: true }).limit(10000),
       sb.from('ruta_geo').select('*'),
-      sb.from('ruta_store_meta').select('*'),
+      sb.from('ruta_store_meta').select('*').limit(50000),
       sb.from('ruta_settings').select('*'),
     ]);
     for (const r of [v, g, m, s]) if (r.error) throw r.error;
@@ -396,23 +428,24 @@ async function startLive() {
     state.meta = Object.fromEntries(m.data.map(r => [r.store_id, r.data || {}]));
     const st = Object.fromEntries(s.data.map(r => [r.key, r.value]));
     state.settings = Object.assign({ prices: {}, cycle: 15 }, st);
-    mergePregeo();
+    mergePregeo(); bump();
     local.persist();
     channels.forEach(ch => sb.removeChannel(ch)); channels = [];
     const ch = sb.channel('ruta-db')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_visits' }, onVisitChange)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_geo' }, p => { const r = p.new; if (r?.store_id) { state.geo[r.store_id] = { lat: r.lat, lng: r.lng, q: r.quality, src: r.source }; refreshSoon(); } })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_store_meta' }, p => { const r = p.new; if (r?.store_id) { state.meta[r.store_id] = r.data || {}; buildStores(); refreshSoon(); } })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_store_meta' }, p => { const r = p.new; if (r?.store_id) { const isNew = !state.meta[r.store_id]; state.meta[r.store_id] = r.data || {}; if (isChatId(r.store_id)) { renderChat(); if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted && state.tab !== 'team') toast(t('chatNew', { r: r.data?.rep || '?' }) + ': ' + String(r.data?.body || '').slice(0, 60)); return; } buildStores(); refreshSoon(); } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_settings' }, p => { const r = p.new; if (r?.key) { state.settings[r.key] = r.value; rankSpenders(); refreshSoon(); } })
       .subscribe(st => { if (st === 'SUBSCRIBED') setSync('live'); if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') setSync('offline'); });
     const pres = sb.channel('ruta-presence', { config: { presence: { key: state.user.id } } });
     pres.on('presence', { event: 'sync' }, () => { state.online = Object.keys(pres.presenceState()).length || 1; renderSyncPill(); const o = $('#onlineTxt'); if (o) o.textContent = t('online', { n: state.online }); })
       .subscribe(async st => { if (st === 'SUBSCRIBED') await pres.track({ name: state.user.name, at: Date.now() }); });
     channels = [ch, pres];
-    buildStores(); flushQueue(); refresh(); geoQueueStart();
+    buildStores(); flushQueue(); refresh(); renderChat(); geoQueueStart();
   } catch (e) { console.warn('sync load failed', e); setSync('offline'); }
 }
 function onVisitChange(p) {
+  bump();
   if (p.eventType === 'DELETE') { state.visits = state.visits.filter(v => v.id !== p.old.id); refreshSoon(); return; }
   const r = p.new; const i = state.visits.findIndex(v => v.id === r.id);
   if (i >= 0) state.visits[i] = r; else {
@@ -423,6 +456,7 @@ function onVisitChange(p) {
   local.persist(); refreshSoon();
 }
 async function write(table, op, row) {
+  bump();
   local.persist();
   if (!sb || !sbUser) return;
   if (!navigator.onLine) { queue.push({ table, op, row }); ls.set('queue', queue); toast(t('offlineQueued')); return; }
@@ -449,12 +483,12 @@ setInterval(flushQueue, 30000);
 const api = {
   async addVisit(storeId, outcome, cases, note) {
     const v = { id: uid(), store_id: storeId, outcome, cases: cases === '' || cases == null ? null : +cases, note: note || null, rep_name: state.user.name || '—', rep_id: state.user.id, created_at: new Date().toISOString() };
-    state.visits.push(v); actNewest = v.id; setTimeout(() => { actNewest = null; }, 6000);
+    state.visits.push(v); bump(); actNewest = v.id; setTimeout(() => { actNewest = null; }, 6000);
     state.route.skipped = state.route.skipped.filter(x => x !== storeId); saveRoute();
     await write('ruta_visits', 'insert', v);
     return v;
   },
-  async delVisit(v) { state.visits = state.visits.filter(x => x.id !== v.id); await write('ruta_visits', 'delete', { id: v.id }); },
+  async delVisit(v) { state.visits = state.visits.filter(x => x.id !== v.id); bump(); await write('ruta_visits', 'delete', { id: v.id }); },
   async saveGeo(id, g) {
     state.geo[id] = g;
     await write('ruta_geo', 'upsert', { store_id: id, lat: g.lat ?? null, lng: g.lng ?? null, quality: g.q, source: g.src || null, updated_by: state.user.name || null, updated_at: new Date().toISOString() });
@@ -549,14 +583,24 @@ const TILESETS = {
   streetsEsri: { url: ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', attr: 'Tiles &copy; Esri' },
   sat: { url: ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', attr: 'Imagery &copy; Esri', ref: ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}' },
 };
-const OFFLINE_MAP = 'map/sanjoaquin.pmtiles';
+/* Offline backup map, built by the GitHub Action from OpenStreetMap data and saved on each device:
+   california.pmtiles = the whole state (cities, highways, main roads), region.pmtiles = our 3 counties at full street detail */
+const OFF = { ca: 'map/california.pmtiles', region: 'map/region.pmtiles' };
+const REGION_BOUNDS = [[37.05, -121.75], [38.80, -120.35]];
+function offlineGroup() {
+  const g = L.layerGroup(), z = map ? map.getZoom() : 10, attr = OSM_ATTR + ' &middot; <a href="https://protomaps.com">Protomaps</a>';
+  const lang = state.lang === 'es' ? 'es' : 'en';
+  const avail = state.offlineMap || {};
+  if (avail.ca) { const o = { url: OFF.ca, flavor: 'light', lang, maxDataZoom: 10, maxZoom: 19, attribution: attr }; if (z >= 11 && avail.region) o.labelRules = []; g.addLayer(protomapsL.leafletLayer(o)); }
+  if (avail.region && (z >= 11 || !avail.ca)) g.addLayer(protomapsL.leafletLayer({ url: OFF.region, flavor: 'light', lang, maxDataZoom: 14, maxZoom: 19, bounds: REGION_BOUNDS, attribution: avail.ca ? '' : attr }));
+  g._offZ = z >= 11; return g;
+}
 function tileGroup(k, onFail) {
-  if (k !== 'sat') k = 'streets';
-  if (state.offlineMap && k === 'streets' && window.protomapsL) {
-    const g = L.layerGroup();
-    g.addLayer(protomapsL.leafletLayer({ url: OFFLINE_MAP, flavor: 'light', lang: state.lang === 'es' ? 'es' : 'en', maxDataZoom: 15, maxZoom: 19, attribution: OSM_ATTR + ' &middot; <a href="https://protomaps.com">Protomaps</a>' }));
-    return g;
+  if (k === 'offline') {
+    if (window.protomapsL && state.offlineMap && (state.offlineMap.ca || state.offlineMap.region)) return offlineGroup();
+    k = 'streets';   // no saved vector map yet: the streets layer still shows every area viewed before, from the device cache
   }
+  if (k !== 'sat') k = 'streets';
   if (IS_FILE && TILESETS[k].alt) k = TILESETS[k].alt;
   const T = TILESETS[k], g = L.layerGroup();
   const base = L.tileLayer(T.url, { attribution: T.attr, maxZoom: 19, maxNativeZoom: T.max || 19, className: T.cls || '' });
@@ -568,7 +612,11 @@ function tileGroup(k, onFail) {
   return g;
 }
 function initMap() {
-  map = L.map('map', { zoomControl: false, attributionControl: true, worldCopyJump: false }).setView(CENTER, 10);
+  const lv = ls.get('view', null);
+  map = L.map('map', { zoomControl: false, attributionControl: true, worldCopyJump: false, minZoom: 5 }).setView(lv ? [lv.lat, lv.lng] : CENTER, lv ? lv.z : 9);
+  state.restoredView = !!lv;
+  map.on('moveend', debounce(() => { const c = map.getCenter(); ls.set('view', { lat: +c.lat.toFixed(5), lng: +c.lng.toFixed(5), z: map.getZoom() }); }, 400));
+  map.on('zoomend', () => { if (state.base === 'offline' && tiles && tiles._offZ !== (map.getZoom() >= 11)) setTiles('offline'); });
   L.control.zoom({ position: 'bottomright' }).addTo(map);
   setTiles(ls.get('layer', 'streets'));
   routeLayer = L.layerGroup().addTo(map);
@@ -585,8 +633,9 @@ function initMap() {
   });
 }
 function setTiles(k) {
-  if (k !== 'sat') k = 'streets';
-  state.layer = k;
+  if (k !== 'sat' && k !== 'offline') k = 'streets';
+  if (k !== 'offline') state.layer = k;
+  state.base = k;
   if (tiles) map.removeLayer(tiles);
   tiles = tileGroup(k, alt => { if (tiles) map.removeLayer(tiles); tiles = tileGroup(alt).addTo(map); tiles.eachLayer(l => l.bringToBack()); }).addTo(map);
   tiles.eachLayer(l => l.bringToBack());
@@ -600,7 +649,7 @@ function miniMap(elId, id, opts = {}) {
   if (!c) { el.innerHTML = `<div class="mini-empty">${ICON.pin}<span>${t('noLocYet')}</span></div>`; return; }
   const mode = opts.mode || ls.get('miniMode', 'street');
   const m = L.map(el, { zoomControl: !opts.static, attributionControl: true, dragging: !opts.static, scrollWheelZoom: false, doubleClickZoom: !opts.static, touchZoom: !opts.static, boxZoom: false, keyboard: false, tap: false, zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }).setView(c, opts.zoom || 18);
-  let tg = tileGroup(mode === 'sat' ? 'sat' : 'streets', alt => { m.removeLayer(tg); tg = tileGroup(alt).addTo(m); }).addTo(m);
+  let tg = tileGroup(state.base === 'offline' ? 'offline' : mode === 'sat' ? 'sat' : 'streets', alt => { m.removeLayer(tg); tg = tileGroup(alt).addTo(m); }).addTo(m);
   L.marker(c, { icon: L.divIcon({ className: '', html: `<div class="mini-pin">${ICON.pin}</div>`, iconSize: [34, 40], iconAnchor: [17, 38] }) }).addTo(m);
   m.attributionControl.setPrefix(false);
   minis[elId] = m;
@@ -639,16 +688,16 @@ function popupHtml(s) {
   return `<div class="pop">
     <h4>${esc(s.n)}</h4>
     <div class="s">${esc(s.a)}, ${esc(s.c)}</div>
-    <div class="sd-badges">${tierBadge(s)}${s.st === 'winback' ? `<span class="badge winback">${t('winback')}</span>` : ''}${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">✓ ${t('confirmed')}</span>` : ''}</div>
+    <div class="sd-badges">${tierBadge(s)}${s.st === 'winback' ? `<span class="badge winback">${t('winback')}</span>` : ''}${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">${ICON.check}${t('confirmed')}</span>` : ''}</div>
     <div class="kv"><div><b>${fmtC(s.y)}</b><span>${t('store2026')}</span></div><div><b>${fmtC(s.r)}</b><span>${t('storeRecent')}</span></div><div><b>${ci.last ? ago(ci.last.created_at) : '—'}</b><span>${t('lastVisit')}</span></div></div>
     ${!ci.covered && strong.length ? `<div class="s" style="color:#fff;font-weight:600">${ICON.eye.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px;color:#ff3347"')} ${t('tasks')}</div><ul>${strong.slice(0, 3).map(x => `<li>${esc(x.txt)}</li>`).join('')}</ul><div class="s">${esc(improveLine(s))}</div>` : ''}
-    ${pitchLine(s) ? `<div class="pitch">${esc(pitchLine(s))}</div>` : ''}
+    ${pitchLine(s) ? `<div class="pitch">${ICON.bag}<span>${esc(pitchLine(s))}</span></div>` : ''}
     ${meta.buyer || meta.phone ? `<div class="s" style="margin-top:6px">${esc(meta.buyer || '')}${meta.phone ? ' · ' + esc(meta.phone) : ''}</div>` : ''}
     <div class="btn-row" style="margin-top:10px">
       <a class="btn sm primary" href="${gUrl(s)}" target="_blank" rel="noopener">${ICON.nav}${t('navigate')}</a>
       <button class="btn sm" type="button" data-act="${inR ? 'unroute' : 'route'}" data-id="${s.id}">${inR ? t('inRoute') : '+ ' + t('addToRoute')}</button>
       <button class="btn sm" type="button" data-act="open" data-id="${s.id}">${t('details')}</button>
-      ${ci.covered ? `<button class="btn sm" type="button" data-act="unconfirm" data-id="${s.id}">↺ ${t('undoShort')}</button>` : ''}
+      ${ci.covered ? `<button class="btn sm" type="button" data-act="unconfirm" data-id="${s.id}">${ICON.undo}${t('undoShort')}</button>` : ''}
     </div></div>`;
 }
 let visibleIds = new Set();
@@ -694,7 +743,7 @@ function drawRouteLayer(R) {
     L.polyline(pts, { color: '#ff3347', weight: 4, opacity: .95, dashArray: '2 9', lineCap: 'round' }).addTo(routeLayer);
   }
   if (state.tab !== 'route') return;
-  R.done.forEach(id => { const c = ll(id); if (c) L.marker(c, { icon: L.divIcon({ className: '', html: `<div class="stopnum done">✓</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on('click', () => openStore(id)).addTo(routeLayer); });
+  R.done.forEach(id => { const c = ll(id); if (c) L.marker(c, { icon: L.divIcon({ className: '', html: `<div class="stopnum done">${ICON.check}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }) }).on('click', () => openStore(id)).addTo(routeLayer); });
   R.order.forEach((id, i) => {
     const c = ll(id); if (!c) return;
     const nx = i === 0;
@@ -725,7 +774,7 @@ const fmtDate = d => d.toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US
 
 function filtered() {
   const f = state.filters, q = f.q.trim().toLowerCase();
-  let arr = STORES.filter(s => {
+  let arr = VIEW().filter(s => {
     if (f.city && s.c !== f.city) return false;
     if (f.region && regionOf(s) !== f.region) return false;
     if (f.pri.size && !f.pri.has(s.pr)) return false;
@@ -754,11 +803,11 @@ function rowHtml(s, opts = {}) {
   </div>`;
 }
 function renderFilters() {
-  const cities = [...new Set(STORES.map(s => s.c))].sort();
+  const cities = [...new Set(VIEW().map(s => s.c))].sort();
   $('#fCity').innerHTML = `<option value="">${t('allCities')}</option>` + cities.map(c => `<option${c === state.filters.city ? ' selected' : ''}>${esc(c)}</option>`).join('');
   $('#fSort').value = state.filters.sort;
-  $('#fPri').innerHTML = TIERS.map(k => `<button type="button" class="chip${state.filters.pri.has(k) ? ' on' : ''}" data-pri="${k}"><span class="d" style="background:var(--${k})"></span>${t(k)} <b>${STORES.filter(s => s.pr === k).length}</b></button>`).join('');
-  const more = [['check', t('needsCheck')], ['top', '$ ' + t('bigSpender')], ['winback', t('winback')], ['pending', t('pending')], ['done', '✓ ' + t('confirmed')]];
+  $('#fPri').innerHTML = TIERS.map(k => `<button type="button" class="chip${state.filters.pri.has(k) ? ' on' : ''}" data-pri="${k}"><span class="d" style="background:var(--${k})"></span>${t(k)} <b>${VIEW().filter(s => s.pr === k).length}</b></button>`).join('');
+  const more = [['check', t('needsCheck')], ['top', '$ ' + t('bigSpender')], ['winback', t('winback')], ['pending', t('pending')], ['done', t('confirmed')]];
   $('#fMore').innerHTML = more.map(([k, l]) => `<button type="button" class="chip${state.filters.more.has(k) ? ' on' : ''}" data-more="${k}">${esc(l)}</button>`).join('');
 }
 function renderList() {
@@ -769,10 +818,21 @@ function renderList() {
   renderRegions();
   return arr;
 }
+function renderCounty() {
+  const html = `<button type="button" class="chip${!state.county ? ' on' : ''}" data-county="">${t('allCounties')} <b>${STORES.length}</b></button>` +
+    COUNTIES.map(c => `<button type="button" class="chip${state.county === c.k ? ' on' : ''}" data-county="${c.k}">${esc(c.n)} <b>${STORES.filter(s => s.k === c.k).length}</b></button>`).join('');
+  $$('.county-chips').forEach(el => { el.innerHTML = html; });
+}
+function setCounty(k) {
+  state.county = k; ls.set('county', k);
+  state.filters.city = ''; state.filters.region = '';
+  renderCounty(); renderFilters(); refresh(); if (state.tab === 'priority') renderPriority(); if (state.tab === 'revenue') renderRevenue();
+  if (state.tab === 'map') fitStores(VIEW().map(s => s.id));
+}
 function renderRegions() {
-  const stats = k => { const arr = STORES.filter(s => regionOf(s) === k); return { arr, check: arr.filter(needsCheck).length, pend: arr.filter(s => !coverInfo(s.id).covered).length }; };
+  const stats = k => { const arr = VIEW().filter(s => regionOf(s) === k); return { arr, check: arr.filter(needsCheck).length, pend: arr.filter(s => !coverInfo(s.id).covered).length }; };
   $('#regionBar').innerHTML = `<button type="button" class="rchip${!state.filters.region ? ' on' : ''}" data-region=""><i style="--rc:#fff;background:linear-gradient(135deg,#4aa3ff,#ff3347,#22d3a6)"></i>${t('allRegions')}</button>` +
-    REGIONS.map(r => { const st = stats(r.k); return `<button type="button" class="rchip${state.filters.region === r.k ? ' on' : ''}" data-region="${r.k}" style="--rc:${r.c}"><i></i>${esc(regName(r.k))}<span class="ct">${st.arr.length}${st.check ? ` · <span class="mini-ic eye">${ICON.eye}</span>${st.check}` : ''}</span></button>`; }).join('');
+    viewRegions().map(r => { const st = stats(r.k); return `<button type="button" class="rchip${state.filters.region === r.k ? ' on' : ''}" data-region="${r.k}" style="--rc:${r.c}"><i></i>${esc(regName(r.k))}<span class="ct">${st.arr.length}${st.check ? ` · <span class="mini-ic eye">${ICON.eye}</span>${st.check}` : ''}</span></button>`; }).join('');
   const rc = $('#regionCard'), k = state.filters.region;
   if (!k) { rc.hidden = true; return; }
   const st = stats(k), cases = st.arr.reduce((a, s) => a + s.y, 0);
@@ -802,7 +862,7 @@ function drawZones() {
   if (!zoneLayer) zoneLayer = L.layerGroup().addTo(map);
   zoneLayer.clearLayers();
   if (!state.zones || state.tab !== 'map') return;
-  for (const r of REGIONS) {
+  for (const r of viewRegions()) {
     const pts = STORES.filter(s => regionOf(s) === r.k).map(s => ll(s.id)).filter(Boolean);
     if (pts.length < 2) continue;
     let h = hull(pts);
@@ -811,7 +871,7 @@ function drawZones() {
     const poly = L.polygon(ph, { color: r.c, weight: sel ? 3 : 2, opacity: dim ? .25 : .9, dashArray: sel ? null : '6 6', fillColor: r.c, fillOpacity: sel ? .16 : dim ? .03 : .11, smoothFactor: 1.5, interactive: true, bubblingMouseEvents: false })
       .on('click', e => { if (placing) { map.fire('click', e); return; } selectRegion(r.k); }).addTo(zoneLayer);
     const cen = poly.getBounds().getCenter();
-    const lowZ = map.getZoom() < 11 && r.k.startsWith('stk') && !sel;
+    const lowZ = !sel && (map.getZoom() < 10 || (map.getZoom() < 11 && r.k.startsWith('stk')));
     if (!dim && !lowZ) L.tooltip({ permanent: true, direction: 'center', className: 'region-label', interactive: false }).setLatLng([poly.getBounds().getNorth(), cen.lng]).setContent(esc(regName(r.k))).addTo(zoneLayer);
   }
   zoneLayer.eachLayer(l => l.bringToBack && l.bringToBack());
@@ -833,6 +893,50 @@ function renderLegend() {
     <div class="li"><span class="dots">${TIERS.map(k => `<i style="background:var(--${k})"></i>`).join('')}</span><span>${TIERS.map(k => t(k)).join(' · ')}</span></div>`;
 }
 
+/* ---------- team roles: bosses/admins and dev get a shine on their name; employees stay plain white ---------- */
+const ROLES = { jesse: 'boss', genesis: 'bossb', juan: 'dev' };   // Jesse: vibrant yellow, Genesis: vibrant blue, Juan: red
+const roleOf = n => ROLES[String(n || '').trim().split(/\s+/)[0].toLowerCase()] || '';
+const ROLE_ICON = {
+  boss: '<svg viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8Z"/></svg>',
+  bossb: '<svg viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8Z"/></svg>',
+  dev: '<svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></svg>',
+};
+function nameHtml(n, tag = true) {
+  const r = roleOf(n), safe = esc(n || '—');
+  if (!r) return `<span class="nm">${safe}</span>`;
+  return `<span class="nm nm-${r}">${safe}</span>${tag ? `<span class="role-tag role-${r}">${ROLE_ICON[r]}${t(r === 'dev' ? 'roleDev' : 'roleBoss')}</span>` : ''}`;
+}
+const avClass = n => { const r = roleOf(n); return r ? ' av-' + r : ''; };
+
+/* ---------- team chat (stored in ruta_store_meta as 'chat:' rows, so no database changes are needed) ---------- */
+const isChatId = id => String(id).startsWith('chat:');
+function chatMsgs() {
+  return Object.entries(state.meta).filter(([id, m]) => isChatId(id) && m && m.chat && !m.deleted)
+    .map(([id, m]) => ({ id, ...m })).sort((a, b) => String(a.at).localeCompare(String(b.at))).slice(-150);
+}
+function unreadChat() { const seen = ls.get('chatSeen', ''); return chatMsgs().filter(m => m.at > seen && m.rep_id !== state.user.id).length; }
+function renderChatBadge() { const n = unreadChat(), b = $('#chatBadge'); if (!b) return; b.hidden = !n || state.tab === 'team'; b.textContent = n > 9 ? '9+' : n; }
+function renderChat() {
+  const list = $('#chatList'); if (!list) return;
+  const msgs = chatMsgs(), atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+  let lastDay = '';
+  list.innerHTML = msgs.length ? msgs.map(m => {
+    const mine = m.rep_id === state.user.id, d = new Date(m.at), day = d.toDateString();
+    const sep = day !== lastDay ? `<div class="chat-day">${esc(d.toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }))}</div>` : ''; lastDay = day;
+    return `${sep}<div class="msg${mine ? ' mine' : ''}${roleOf(m.rep) ? ' role-' + roleOf(m.rep) + '-msg' : ''}"><span class="av${avClass(m.rep)}">${esc((m.rep || '?').slice(0, 2).toUpperCase())}</span><div class="bubble"><div class="mh"><b>${nameHtml(m.rep)}</b><span>${esc(d.toLocaleTimeString(state.lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' }))}</span>${mine ? `<button type="button" class="msg-x" data-delmsg="${esc(m.id)}" aria-label="${t('delete')}">${ICON.x}</button>` : ''}</div><div class="mb">${esc(m.body)}</div></div></div>`;
+  }).join('') : `<div class="empty-st">${t('chatEmpty')}</div>`;
+  $('#chatMeta').textContent = sb && sbUser ? t('chatLive') : t('chatLocal');
+  if (atBottom || list.dataset.init !== '1') { list.scrollTop = list.scrollHeight; list.dataset.init = '1'; }
+  if (state.tab === 'team' && !document.hidden) ls.set('chatSeen', msgs.length ? msgs[msgs.length - 1].at : '');
+  renderChatBadge();
+}
+async function sendChat(body) {
+  body = body.trim(); if (!body) return;
+  const at = new Date().toISOString(), id = 'chat:' + at + ':' + uid().slice(0, 6);
+  await api.saveMeta(id, { chat: true, body: body.slice(0, 500), rep: state.user.name || '—', rep_id: state.user.id, at });
+  renderChat();
+}
+
 /* ---------- live activity carousel (map) ---------- */
 let actTimer = null, actNewest = null;
 function renderActivity() {
@@ -840,7 +944,7 @@ function renderActivity() {
   const hidden = ls.get('actHidden', false);
   const since = Date.now() - 7 * DAY;
   const recent = state.visits.filter(v => BYID[v.store_id] && new Date(v.created_at).getTime() >= since).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 10);
-  const todo = STORES.filter(needsCheck).length;
+  const todo = VIEW().filter(needsCheck).length;
   const oc = { order: t('oOrder'), noorder: t('oNoOrder'), followup: t('oFollow'), closed: t('oClosed') };
   el.classList.toggle('min', hidden);
   if (hidden) {
@@ -848,7 +952,7 @@ function renderActivity() {
     clearInterval(actTimer); return;
   }
   const cards = recent.map(v => { const st = BYID[v.store_id], ok = COVER_OUTCOMES.has(v.outcome);
-    return `<button type="button" class="act-card${v.id === actNewest ? ' fresh' : ''}" data-open="${st.id}"><span class="act-av ${ok ? 'ok' : ''}">${ok ? ICON.check : esc((v.rep_name || '?').slice(0, 1).toUpperCase())}</span><span class="act-tx"><b>${esc(st.n)}</b><small>${esc(v.rep_name || '—')} · ${esc(outcomeLabel(v))} · ${ago(v.created_at)}</small></span></button>`; }).join('');
+    return `<button type="button" class="act-card${v.id === actNewest ? ' fresh' : ''}" data-open="${st.id}"><span class="act-av ${ok ? 'ok' : ''}">${ok ? ICON.check : esc((v.rep_name || '?').slice(0, 1).toUpperCase())}</span><span class="act-tx"><b>${esc(st.n)}</b><small>${nameHtml(v.rep_name, false)} · ${esc(outcomeLabel(v))} · ${ago(v.created_at)}</small></span></button>`; }).join('');
   el.innerHTML = `<div class="act-head"><span><i class="live-dot"></i>${t('activity')}</span><span class="act-acts"><button type="button" class="link" data-go="team">${t('seeAll')} ›</button><button type="button" class="act-x" id="actHide" aria-label="${t('hide')}">${ICON.x}</button></span></div>
     <div class="act-track" id="actTrack">
       <button type="button" class="act-card todo" data-todo="1"><span class="act-av eye">${ICON.eye}</span><span class="act-tx"><b>${t('todoCard', { n: todo })}</b><small>${t('todoSub')}</small></span></button>
@@ -876,8 +980,8 @@ function renderRoute() {
   $('#routeProg').style.width = total ? (R.done.length / total * 100) + '%' : '0';
   $('#routeStats').textContent = total ? t('doneOf', { d: R.done.length, t: total }) : '';
   // territory + city chips
-  $('#terrChips').innerHTML = REGIONS.map(r => `<button type="button" class="chip" data-load-reg="${r.k}"><span class="d" style="background:${r.c}"></span>+ ${esc(regName(r.k))} <b>${STORES.filter(s => regionOf(s) === r.k && tierOk(s) && !coverInfo(s.id).covered).length}</b></button>`).join('');
-  const cities = [...new Set(STORES.map(s => s.c))].sort((a, b) => STORES.filter(s => s.c === b).length - STORES.filter(s => s.c === a).length);
+  $('#terrChips').innerHTML = viewRegions().map(r => `<button type="button" class="chip" data-load-reg="${r.k}"><span class="d" style="background:${r.c}"></span>+ ${esc(regName(r.k))} <b>${STORES.filter(s => regionOf(s) === r.k && tierOk(s) && !coverInfo(s.id).covered).length}</b></button>`).join('');
+  const cities = [...new Set(VIEW().map(s => s.c))].sort((a, b) => VIEW().filter(s => s.c === b).length - VIEW().filter(s => s.c === a).length);
   $('#cityChips').innerHTML = cities.map(c => `<button type="button" class="chip" data-load-city="${esc(c)}">+ ${esc(c)} <b>${STORES.filter(s => s.c === c && tierOk(s) && !coverInfo(s.id).covered).length}</b></button>`).join('');
   $('#startMode').value = state.route.startMode; $('#routeMode').value = state.route.mode; $('#routeTiers').value = state.route.tiers;
   // stops
@@ -886,9 +990,9 @@ function renderRoute() {
     const leg = cls === 'pend' && prev && c ? `${fmtN(hav(prev, c) * ROAD, 1)} mi · ` : '';
     const ic = (RANK[id] <= TOP_N ? '<span class="mini-ic money">$</span>' : '') + (needsCheck(s) ? `<span class="mini-ic eye">${ICON.eye}</span>` : '');
     return `<li class="stop ${cls === 'done' ? 'done' : ''}${cls === 'pend' && i === 0 ? ' next' : ''}">
-      <span class="n">${cls === 'done' ? '✓' : cls === 'nogeo' ? '?' : i + 1}</span>
-      <div data-open="${id}" style="cursor:pointer"><div class="t"><span>${esc(s.n)}</span>${ic}</div><div class="s">${leg}${esc(s.a)}, ${esc(s.c)}${cls === 'done' && ci.last ? ' · ✓ ' + esc(ci.last.rep_name || '') + ' ' + ago(ci.last.created_at) : ''}</div></div>
-      <div class="acts">${cls === 'done' ? `<button type="button" class="icon-btn" data-act="unconfirm" data-id="${id}" aria-label="${t('undoConfirm')}">↺</button>` : `<a class="icon-btn" href="${gUrl(s)}" target="_blank" rel="noopener" aria-label="${t('navigate')}">${ICON.nav}</a><button type="button" class="icon-btn" data-act="visit" data-id="${id}" aria-label="${t('markVisited')}">${ICON.check}</button>`}<button type="button" class="icon-btn" data-act="unroute" data-id="${id}" aria-label="${t('removeFromRoute')}">${ICON.x}</button></div>
+      <span class="n">${cls === 'done' ? ICON.check : cls === 'nogeo' ? '?' : i + 1}</span>
+      <div data-open="${id}" style="cursor:pointer"><div class="t"><span>${esc(s.n)}</span>${ic}</div><div class="s">${leg}${esc(s.a)}, ${esc(s.c)}${cls === 'done' && ci.last ? ' · ' + t('confirmed') + ' ' + nameHtml(ci.last.rep_name, false) + ' ' + ago(ci.last.created_at) : ''}</div></div>
+      <div class="acts">${cls === 'done' ? `<button type="button" class="icon-btn" data-act="unconfirm" data-id="${id}" aria-label="${t('undoConfirm')}">${ICON.undo}</button>` : `<a class="icon-btn" href="${gUrl(s)}" target="_blank" rel="noopener" aria-label="${t('navigate')}">${ICON.nav}</a><button type="button" class="icon-btn" data-act="visit" data-id="${id}" aria-label="${t('markVisited')}">${ICON.check}</button>`}<button type="button" class="icon-btn" data-act="unroute" data-id="${id}" aria-label="${t('removeFromRoute')}">${ICON.x}</button></div>
     </li>`;
   };
   let html = R.done.map((id, i) => li(id, i, 'done')).join('') + R.order.map((id, i) => li(id, i, 'pend')).join('') + R.noGeo.map((id, i) => li(id, i, 'nogeo')).join('');
@@ -931,7 +1035,7 @@ function renderNBS(R) {
       ${RANK[id] <= TOP_N ? `<span>$ ${t('rank', { n: RANK[id] })}</span>` : ''}
       ${s.st === 'winback' ? `<span>${t('winback')}</span>` : ''}
     </div>
-    ${main ? `<div class="task">${ICON.eye}<div>${esc(main.txt)}<div style="opacity:.8;margin-top:4px">${esc(improveLine(s))}</div>${pitchLine(s) ? `<div style="margin-top:6px;font-weight:700">🛍 ${esc(pitchLine(s))}</div>` : ''}${meta.buyer || meta.phone ? `<div style="opacity:.8;margin-top:4px">${esc(meta.buyer || '')}${meta.phone ? ' · ' + esc(meta.phone) : ''}</div>` : ''}</div></div>` : ''}
+    ${main ? `<div class="task">${ICON.eye}<div>${esc(main.txt)}<div style="opacity:.8;margin-top:4px">${esc(improveLine(s))}</div>${pitchLine(s) ? `<div class="nbs-pitch">${ICON.bag}<span>${esc(pitchLine(s))}</span></div>` : ''}${meta.buyer || meta.phone ? `<div style="opacity:.8;margin-top:4px">${esc(meta.buyer || '')}${meta.phone ? ' · ' + esc(meta.phone) : ''}</div>` : ''}</div></div>` : ''}
     <div class="btn-row">
       <a class="btn" href="${gUrl(s)}" target="_blank" rel="noopener">${ICON.nav}${t('navigate')}</a>
       <button type="button" class="btn ok" data-act="visit" data-id="${id}">${ICON.check}${t('markVisited')}</button>
@@ -953,16 +1057,16 @@ function addToRoute(ids) {
 
 /* ---------- priority view ---------- */
 function renderPriority() {
-  const tot = STORES.reduce((a, s) => a + Math.max(0, s.y), 0);
-  const h = STORES.filter(s => s.pr === 'high'), hp = Math.round(h.reduce((a, s) => a + s.y, 0) / tot * 100);
-  $('#priLede').textContent = t('priLede', { h: h.length, hp, w: STORES.filter(s => s.st === 'winback').length });
+  const tot = VIEW().reduce((a, s) => a + Math.max(0, s.y), 0);
+  const h = VIEW().filter(s => s.pr === 'high'), hp = Math.round(h.reduce((a, s) => a + s.y, 0) / tot * 100);
+  $('#priLede').textContent = t('priLede', { h: h.length, hp, w: VIEW().filter(s => s.st === 'winback').length });
   $('#tierCards').innerHTML = TIERS.map(k => {
-    const arr = STORES.filter(s => s.pr === k), cs = arr.reduce((a, s) => a + s.y, 0);
+    const arr = VIEW().filter(s => s.pr === k), cs = arr.reduce((a, s) => a + s.y, 0);
     return `<button type="button" class="tier${state.priSeg === k ? ' on' : ''}" style="--c:var(--${k})" data-seg="${k}"><div class="k num">${arr.length}</div><div class="l">${t(k)}</div><div class="d">${t(k + 'D')}</div><div class="p">${fmtC(cs)} ${t('cases2026').toLowerCase()}</div></button>`;
   }).join('');
   const segs = [['all', t('segAll')], ['check', t('needsCheck')], ['revisit', t('segRevisit')], ['decline', t('segDecline')], ['top', '$ ' + t('bigSpender')], ...TIERS.map(k => [k, t(k)])];
   $('#priSeg').innerHTML = segs.map(([k, l]) => `<button type="button" class="chip${state.priSeg === k ? ' on' : ''}" data-seg="${k}">${esc(l)}</button>`).join('');
-  let arr = STORES.slice(), opts = {};
+  let arr = VIEW().slice(), opts = {};
   const sg = state.priSeg;
   if (TIERS.includes(sg)) arr = arr.filter(s => s.pr === sg);
   if (sg === 'check') arr = arr.filter(needsCheck).sort((a, b) => needScore(b) - needScore(a));
@@ -972,7 +1076,7 @@ function renderPriority() {
   else arr.sort((a, b) => needScore(b) - needScore(a) || b.y - a.y);
   $('#priList').innerHTML = arr.length ? arr.map(s => {
     const tk = tasksFor(s).find(x => x.strong) || tasksFor(s)[0];
-    const sub = `${esc(s.c)} · ${tk && !coverInfo(s.id).covered ? esc(tk.txt) : coverInfo(s.id).covered ? '✓ ' + t('confirmed') : t(s.st)}`;
+    const sub = `${esc(s.c)} · ${tk && !coverInfo(s.id).covered ? esc(tk.txt) : coverInfo(s.id).covered ? t('confirmed') : t(s.st)}`;
     return rowHtml(s, { sub, ...opts });
   }).join('') : `<div class="empty-st">—</div>`;
   $('#priRules').textContent = t('priRules') + ' ' + t('cycleRule', { d: cycleDays(), q: TARGET_Q });
@@ -984,43 +1088,43 @@ function bars(el, rows, opts = {}) {
   el.innerHTML = rows.map(r => `<div class="bar-row${r.id ? ' click' : ''}"${r.id ? ` data-open="${r.id}"` : ''}><span class="bl" title="${esc(r.l)}">${esc(r.l)}</span><span class="bt"><i style="width:${Math.max(0, r.v) / max * 100}%"></i>${r.r != null ? `<i class="r" style="width:${Math.max(0, r.r) / max * 100}%"></i>` : ''}</span><span class="bv">${opts.money ? fmtMoney(r.v) : fmtC(r.v)}</span></div>`).join('');
 }
 function renderRevenue() {
-  const tot = STORES.reduce((a, s) => a + s.y, 0), rec = STORES.reduce((a, s) => a + s.r, 0), ear = tot - rec;
+  const tot = VIEW().reduce((a, s) => a + s.y, 0), rec = VIEW().reduce((a, s) => a + s.r, 0), ear = tot - rec;
   const er = ear / 34, rr = rec / 13, ch = (rr - er) / er;
   const dir = ch > .03 ? t('up') : ch < -.03 ? t('down') : t('flat');
   $('#revTitle').textContent = t('revTitle', { c: fmtC(tot), dir });
   $('#revLede').textContent = t('revLede');
-  const active = STORES.filter(s => s.y > 0).length;
+  const active = VIEW().filter(s => s.y > 0).length;
   const priced = PRODUCTS.filter(([p]) => priceOf(p) != null).length;
-  const revTot = STORES.reduce((a, s) => a + (revenueOf(s) || 0), 0);
+  const revTot = VIEW().reduce((a, s) => a + (revenueOf(s) || 0), 0);
   $('#kpis').innerHTML = [
     ['hero', fmtC(tot), t('kCases')], ['', fmtC(rec), t('kRecent')], ['', fmtN(active), t('kActive')],
     ['', fmtN(tot / Math.max(1, active), 1), t('kAvg')],
     ['', priced ? fmtMoney(revTot) : '—', priced ? t('kRevenue') + ' · ' + t('partPrices', { n: priced, t: PRODUCTS.length }) : t('kRevenue') + ': ' + t('noPrices')],
   ].map(([c, v, l]) => `<div class="kpi ${c}"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join('');
-  $('#runRate').innerHTML = `<div class="rr"><div class="c"><span>${t('earlier')}</span><b class="num">${fmtN(er, 1)}</b><span>${t('perWeek')}</span></div><div class="c"><span>${t('recentL')}</span><b class="num">${fmtN(rr, 1)}</b><span>${t('perWeek')}</span></div><div class="delta ${ch >= 0 ? 'up' : 'down'}">${ch >= 0 ? '▲' : '▼'} ${fmtN(Math.abs(ch * 100), 1)}% ${t('weeklyPace')}</div></div>`;
+  $('#runRate').innerHTML = `<div class="rr"><div class="c"><span>${t('earlier')}</span><b class="num">${fmtN(er, 1)}</b><span>${t('perWeek')}</span></div><div class="c"><span>${t('recentL')}</span><b class="num">${fmtN(rr, 1)}</b><span>${t('perWeek')}</span></div><div class="delta ${ch >= 0 ? 'up' : 'down'}">${ch >= 0 ? ICON.up : ICON.down} ${fmtN(Math.abs(ch * 100), 1)}% ${t('weeklyPace')}</div></div>`;
   const group = key => { const m = {}; for (const s of STORES) { m[s[key]] = m[s[key]] || { v: 0, r: 0 }; m[s[key]].v += s.y; m[s[key]].r += s.r; } return Object.entries(m).sort((a, b) => b[1].v - a[1].v); };
   { const m = {}; for (const s_ of STORES) { const k = regionOf(s_); m[k] = m[k] || { v: 0, r: 0 }; m[k].v += s_.y; m[k].r += s_.r; }
     bars($('#byTerr'), Object.entries(m).sort((a, b) => b[1].v - a[1].v).map(([k, o]) => ({ l: regName(k), v: o.v, r: o.r }))); }
   bars($('#byCity'), group('c').map(([k, o]) => ({ l: k, v: o.v, r: o.r })));
   bars($('#byProduct'), PRODUCTS.map(([p, v]) => ({ l: p, v })));
-  const top = STORES.filter(s => s.y > 0).sort((a, b) => b.y - a.y).slice(0, 15);
+  const top = VIEW().filter(s => s.y > 0).sort((a, b) => b.y - a.y).slice(0, 15);
   bars($('#topStores'), top.map(s => ({ l: `${s.n} · ${s.c}`, v: s.y, r: s.r, id: s.id })));
   // growth: biggest volume at stake (win-backs + slowing), cases needed to reach $$$ state
-  const growth = STORES.filter(s => !coverInfo(s.id).covered && (s.st === 'winback' || (s.e >= 8 && pace(s).change <= -.4) || (!moneyGap(s).great && (s.pr === 'med')))).map(s => ({ s, gap: moneyGap(s).needQ }))
+  const growth = VIEW().filter(s => !coverInfo(s.id).covered && (s.st === 'winback' || (s.e >= 8 && pace(s).change <= -.4) || (!moneyGap(s).great && (s.pr === 'med')))).map(s => ({ s, gap: moneyGap(s).needQ }))
     .sort((a, b) => (b.s.y - a.s.y)).slice(0, 14);
   $('#growth').innerHTML = growth.map(({ s, gap }) => rowHtml(s, { sub: `${esc(s.c)} · ${s.st === 'winback' ? t('winback') : t('segDecline')} · ${t('gapShort', { n: fmtC(gap) })}`, val: s.y })).join('') || '<div class="empty-st">—</div>';
-  const zero = STORES.filter(s => s.y <= 2).sort((a, b) => a.y - b.y);
+  const zero = VIEW().filter(s => s.y <= 2).sort((a, b) => a.y - b.y);
   $('#zeroLow').innerHTML = zero.slice(0, 40).map(s => rowHtml(s, { sub: `${esc(s.c)} · ${s.y <= 0 ? t('opp') : t('low')}` })).join('');
   renderTable();
 }
 function renderTable() {
   const k = state.tableSort.k, d = state.tableSort.d;
   const val = s => k === 'n' ? s.n : k === 'c' ? s.c : k === 'pr' ? TIERS.indexOf(s.pr) : k === 'st' ? s.st : k === 'l' ? (lastCover(s.id)?.created_at || '') : k === 'rev' ? (revenueOf(s) || 0) : s[k];
-  const arr = STORES.slice().sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'string' ? x.localeCompare(y) : x - y) * d; });
+  const arr = VIEW().slice().sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'string' ? x.localeCompare(y) : x - y) * d; });
   const priced = PRODUCTS.some(([p]) => priceOf(p) != null);
   const cols = [['n', t('colStore')], ['c', t('colCity')], ['pr', t('colTier')], ['st', t('colStatus')], ['r', t('colRecent'), 1], ['y', t('col2026'), 1], ...(priced ? [['rev', t('kRevenue'), 1]] : []), ['l', t('colLast')]];
-  $('#allStoresMeta').textContent = t('nStores', { n: STORES.length });
-  $('#storeTable').innerHTML = `<thead><tr>${cols.map(([c, l, r]) => `<th class="${r ? 'r' : ''}" data-sort="${c}">${esc(l)}${k === c ? (d > 0 ? ' ↑' : ' ↓') : ''}</th>`).join('')}</tr></thead><tbody>${arr.map(s => {
+  $('#allStoresMeta').textContent = t('nStores', { n: VIEW().length });
+  $('#storeTable').innerHTML = `<thead><tr>${cols.map(([c, l, r]) => `<th class="${r ? 'r' : ''}" data-sort="${c}">${esc(l)}${k === c ? (d > 0 ? ICON.up : ICON.down) : ''}</th>`).join('')}</tr></thead><tbody>${arr.map(s => {
     const lv = lastCover(s.id);
     return `<tr data-open="${s.id}"><td>${RANK[s.id] <= TOP_N ? '<span class="mini-ic money">$</span> ' : ''}${esc(s.n)}</td><td>${esc(s.c)}</td><td>${tierBadge(s)}</td><td>${t(s.st)}</td><td class="r${s.r < 0 ? ' neg' : ''}">${fmtC(s.r)}</td><td class="r${s.y < 0 ? ' neg' : ''}">${fmtC(s.y)}</td>${priced ? `<td class="r">${revenueOf(s) != null ? fmtMoney(revenueOf(s)) : '—'}</td>` : ''}<td>${lv ? ago(lv.created_at) : '—'}</td></tr>`;
   }).join('')}</tbody>`;
@@ -1032,16 +1136,16 @@ function renderTeam() {
   const oc = { order: t('oOrder'), noorder: t('oNoOrder'), followup: t('oFollow'), closed: t('oClosed') };
   $('#feed').innerHTML = feed.length ? feed.map(v => {
     const s = BYID[v.store_id]; if (!s) return '';
-    return `<div class="feed-row" data-open="${s.id}" style="cursor:pointer"><span class="av">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div><b>${esc(v.rep_name || '—')}</b> · ${esc(outcomeLabel(v))}${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('cases2026').split(' ').pop() : ''}<div class="muted">${esc(s.n)}, ${esc(s.c)}${noteText(v) ? ' — ' + esc(noteText(v)) : ''}</div></div><span class="muted">${ago(v.created_at)}</span></div>`;
+    return `<div class="feed-row" data-open="${s.id}" style="cursor:pointer"><span class="av${avClass(v.rep_name)}">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div><b>${nameHtml(v.rep_name)}</b> · ${esc(outcomeLabel(v))}${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('cases2026').split(' ').pop() : ''}<div class="muted">${esc(s.n)}, ${esc(s.c)}${noteText(v) ? ' — ' + esc(noteText(v)) : ''}</div></div><span class="muted">${ago(v.created_at)}</span></div>`;
   }).join('') : `<div class="empty-st">${t('noActivity')}</div>`;
   $('#onlineTxt').textContent = state.sync === 'live' ? t('online', { n: state.online }) : '';
   // coverage
-  const cov = REGIONS.map(r => { const arr = STORES.filter(s => regionOf(s) === r.k), c = arr.filter(s => coverInfo(s.id).covered).length; return { l: regName(r.k), v: c, n: arr.length || 1 }; });
+  const cov = viewRegions().map(r => { const arr = STORES.filter(s => regionOf(s) === r.k), c = arr.filter(s => coverInfo(s.id).covered).length; return { l: regName(r.k), v: c, n: arr.length || 1 }; });
   const reps = {}; const since = Date.now() - cycleDays() * DAY;
   state.visits.forEach(v => { if (new Date(v.created_at).getTime() >= since) reps[v.rep_name || '—'] = (reps[v.rep_name || '—'] || 0) + 1; });
   $('#coverage').innerHTML = `<div class="bars">${cov.map(c => `<div class="bar-row"><span class="bl">${esc(c.l)}</span><span class="bt"><i style="width:${c.v / c.n * 100}%;background:linear-gradient(90deg,#0f5132,var(--ok))"></i></span><span class="bv">${c.v}/${c.n}</span></div>`).join('')}</div>
     <h3 class="muted" style="margin:16px 0 8px;font-size:13px">${t('repStats', { n: cycleDays() })}</h3>
-    <div class="bars">${Object.entries(reps).sort((a, b) => b[1] - a[1]).map(([r, n]) => `<div class="bar-row"><span class="bl">${esc(r)}</span><span class="bt"><i style="width:${n / Math.max(...Object.values(reps)) * 100}%"></i></span><span class="bv">${n}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`;
+    <div class="bars">${Object.entries(reps).sort((a, b) => b[1] - a[1]).map(([r, n]) => `<div class="bar-row"><span class="bl">${nameHtml(r, false)}</span><span class="bt"><i style="width:${n / Math.max(...Object.values(reps)) * 100}%"></i></span><span class="bv">${n}</span></div>`).join('') || '<div class="muted">—</div>'}</div>`;
   // profile
   $('#profileCard').innerHTML = `<div class="card-h"><h2>${t('profile')}</h2></div>
     <form id="profileForm"><label class="fld">${t('yourName')}<input type="text" id="pName" maxlength="40" value="${esc(state.user.name)}" autocomplete="name"></label>
@@ -1099,6 +1203,7 @@ function renderSyncPill() {
   p.className = 'sync-pill' + (state.sync === 'live' ? ' live' : state.sync === 'offline' || state.sync === 'signin' ? ' off' : '');
   $('#syncTxt').textContent = syncLabel() + (state.sync === 'live' && state.online > 1 ? ' · ' + state.online : '');
   $('#avatarTxt').textContent = (state.user.name || '?').trim().slice(0, 2).toUpperCase() || '?';
+  $('#avatarBtn').className = 'avatar' + avClass(state.user.name);
 }
 
 /* ---------- store sheet ---------- */
@@ -1111,8 +1216,8 @@ function openStore(id) {
   const locQ = { exact: t('locExact'), street: t('locStreet'), manual: t('locManual'), failed: t('locNone') }[g?.q] || t('locNone');
   $('#sheetBody').innerHTML = `
     <div class="sd-h"><h2 id="sheetTitle">${esc(s.n)}</h2></div>
-    <div class="sd-badges">${tierBadge(s)}<span class="badge ${s.st === 'winback' ? 'winback' : ''}">${t(s.st)}</span>${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : rk ? `<span class="badge">${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">✓ ${t('confirmed')} · ${t('nextCheck', { d: fmtDate(ci.next) })}</span>` : ci.due ? `<span class="badge winback">${t('followDue')}</span>` : ''}${s.f.map(f => `<span class="badge flag">${t('flag_' + f)}</span>`).join('')}</div>
-    ${ci.covered ? `<button type="button" class="btn sm undo-btn" data-act="unconfirm" data-id="${id}">↺ ${t('undoConfirm')}</button>` : ''}
+    <div class="sd-badges">${tierBadge(s)}<span class="badge ${s.st === 'winback' ? 'winback' : ''}">${t(s.st)}</span>${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : rk ? `<span class="badge">${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">${ICON.check}${t('confirmed')} · ${t('nextCheck', { d: fmtDate(ci.next) })}</span>` : ci.due ? `<span class="badge winback">${t('followDue')}</span>` : ''}${s.f.map(f => `<span class="badge flag">${t('flag_' + f)}</span>`).join('')}</div>
+    ${ci.covered ? `<button type="button" class="btn sm undo-btn" data-act="unconfirm" data-id="${id}">${ICON.undo}${t('undoConfirm')}</button>` : ''}
     <div class="sd-addr"><div><b>${esc(s.a)}</b><span>${esc(s.c)}, CA · ${esc(regName(regionOf(s)))} · ${esc(locQ)}</span></div><button type="button" class="icon-btn" data-copy="${esc(fullAddr(s))}" aria-label="${t('copyAddrOne')}">${ICON.copy}</button></div>
     <div class="btn-row"><a class="btn sm primary" href="${gUrl(s)}" target="_blank" rel="noopener">${ICON.nav}Google Maps</a><a class="btn sm" href="${aUrl(s)}" target="_blank" rel="noopener">${t('appleMaps')}</a><a class="btn sm" href="${gSearch(s)}" target="_blank" rel="noopener">${ICON.pin}${t('viewPlace')}</a><a class="btn sm" href="${osmUrl(s)}" target="_blank" rel="noopener">OpenStreetMap</a></div>
     <div class="sd-sec"><h3 style="display:flex;justify-content:space-between;align-items:center">${t('liveView')}<span class="mini-seg"><button type="button" data-mini="street" class="${ls.get('miniMode', 'street') === 'street' ? 'on' : ''}">${t('viewStreets')}</button><button type="button" data-mini="sat" class="${ls.get('miniMode', 'street') === 'sat' ? 'on' : ''}">${t('viewSat')}</button></span></h3>
@@ -1130,9 +1235,9 @@ function openStore(id) {
       <label class="fld">${t('note')}<textarea id="mNote" maxlength="1000">${esc(meta.note || '')}</textarea></label>
       <button class="btn sm" type="submit">${t('save')}</button></form></div>
     ${s.p.length ? `<div class="sd-sec"><h3>${t('product')}</h3><table class="ptable"><thead><tr><th>${t('product')}</th><th>${t('storeRecent')}</th><th>2026</th></tr></thead><tbody>${[...s.p].sort((a, b) => b[2] - a[2]).map(([p, r, y]) => `<tr><td>${esc(p)}</td><td class="r${r < 0 ? ' neg' : ''}">${fmtC(r)}</td><td class="r${y < 0 ? ' neg' : ''}">${fmtC(y)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <div class="sd-sec"><h3>${t('history')}</h3><div class="hist">${hist.length ? hist.slice(0, 20).map(v => `<div><b>${esc(outcomeLabel(v))}</b>${v.cases ? ' · ' + fmtC(v.cases) : ''} · ${esc(v.rep_name || '')} · ${new Date(v.created_at).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${noteText(v) ? `<div class="muted">${esc(noteText(v))}</div>` : ''}</div>`).join('') : `<div class="muted">${t('never')}</div>`}</div></div>
+    <div class="sd-sec"><h3>${t('history')}</h3><div class="hist">${hist.length ? hist.slice(0, 20).map(v => `<div><b>${esc(outcomeLabel(v))}</b>${v.cases ? ' · ' + fmtC(v.cases) : ''} · ${nameHtml(v.rep_name, false)} · ${new Date(v.created_at).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${noteText(v) ? `<div class="muted">${esc(noteText(v))}</div>` : ''}</div>`).join('') : `<div class="muted">${t('never')}</div>`}</div></div>
     <div class="sd-sec"><h3>${t('mapPin')}</h3><div class="btn-row"><button class="btn sm" type="button" data-act="place" data-id="${id}">${t('placePin')}</button>${ll(id) ? `<button class="btn sm" type="button" data-act="drag" data-id="${id}">${t('movePin')}</button>` : ''}</div></div>
-    <div class="sticky-acts"><button class="btn" type="button" data-act="${inR ? 'unroute' : 'route'}" data-id="${id}">${inR ? '✓ ' + t('inRoute') : '+ ' + t('addToRoute')}</button><button class="btn ok" type="button" data-act="visit" data-id="${id}">${ICON.check}${t('markVisited')}</button></div>`;
+    <div class="sticky-acts"><button class="btn" type="button" data-act="${inR ? 'unroute' : 'route'}" data-id="${id}">${inR ? ICON.check + t('inRoute') : '+ ' + t('addToRoute')}</button><button class="btn ok" type="button" data-act="visit" data-id="${id}">${ICON.check}${t('markVisited')}</button></div>`;
   $('#sheet').hidden = false; $('#scrim').hidden = false;
   $('#sheetBody').scrollTop = 0;
   miniMap('sheetMini', id);
@@ -1179,14 +1284,14 @@ function unconfirmModal(id) {
   const mine = v.rep_id === state.user.id;
   let pick = mine && Date.now() - new Date(v.created_at).getTime() < DAY ? 'remove' : 'unsure';
   $('#modalCard').innerHTML = `<h2>${t('undoTitle', { s: esc(s.n) })}</h2>
-    <p class="hint" style="margin-top:-6px">${t('undoInfo', { r: esc(v.rep_name || '—'), w: ago(v.created_at) })}</p>
+    <p class="hint" style="margin-top:-6px">${t('undoInfo', { r: nameHtml(v.rep_name, false), w: ago(v.created_at) })}</p>
     <div class="opts" style="grid-template-columns:1fr">
       ${mine ? `<button type="button" data-u="remove" class="${pick === 'remove' ? 'on' : ''}">${t('undoRemove')}</button>` : ''}
       <button type="button" data-u="unsure" class="${pick === 'unsure' ? 'on' : ''}">${t('undoUnsure')}</button>
     </div>
     <label class="fld">${t('visitNote')}<textarea id="uNote" maxlength="300" placeholder="${t('undoNotePh')}"></textarea></label>
     <p class="hint">${t('undoHint')}</p>
-    <div class="btn-row"><button type="button" class="btn ghost" id="uCancel">${t('cancel')}</button><button type="button" class="btn primary" id="uSave" style="flex:1">↺ ${t('undoSave')}</button></div>`;
+    <div class="btn-row"><button type="button" class="btn ghost" id="uCancel">${t('cancel')}</button><button type="button" class="btn primary" id="uSave" style="flex:1">${ICON.undo}${t('undoSave')}</button></div>`;
   $('#modal').hidden = false;
   $$('#modalCard [data-u]').forEach(b => b.onclick = () => { pick = b.dataset.u; $$('#modalCard [data-u]').forEach(x => x.classList.toggle('on', x === b)); });
   $('#uCancel').onclick = () => { $('#modal').hidden = true; };
@@ -1225,12 +1330,15 @@ function go(tab) {
   if (tab === 'map') { renderList(); drawRouteLayer(state.route.ids.length ? lastRoute : null); }
   if (tab === 'priority') renderPriority();
   if (tab === 'revenue') renderRevenue();
-  if (tab === 'team') renderTeam();
+  if (tab === 'team') { renderTeam(); renderChat(); }
+  renderChatBadge();
 }
 function refresh() {
+  bump();
   rankSpenders();
   renderSyncPill();
   renderLegend();
+  renderCounty();
   renderActivity();
   if (state.tab === 'map') { renderFilters(); renderList(); }
   renderRoute();
@@ -1264,17 +1372,23 @@ function enhanceScroller(el) {
 
 /* ---------- events ---------- */
 function bind() {
-  ['#regionBar', '#fPri', '#fMore', '#terrChips', '#cityChips', '#priSeg'].forEach(q => enhanceScroller($(q)));
+  // keep the app UI from zooming on phones; pinch-zoom still works inside the maps
+  document.addEventListener('gesturestart', e => { if (!e.target.closest?.('.leaflet-container')) e.preventDefault(); });
+  document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !e.target.closest?.('.leaflet-container')) e.preventDefault(); }, { passive: false });
+  let lastTap = 0; document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTap < 300 && !e.target.closest?.('.leaflet-container,input,textarea,select')) e.preventDefault(); lastTap = n; }, { passive: false });
+  ['#countyMap', '#countyPri', '#countyRev', '#countyRoute', '#regionBar', '#fPri', '#fMore', '#terrChips', '#cityChips', '#priSeg'].forEach(q => enhanceScroller($(q)));
   document.addEventListener('click', e => {
     const tgt = e.target;
     const tab = tgt.closest('[data-tab]'); if (tab) { closeSheet(); go(tab.dataset.tab); return; }
     const g2 = tgt.closest('[data-go]'); if (g2) { go(g2.dataset.go); return; }
-    const lang = tgt.closest('[data-lang]'); if (lang) { state.lang = lang.dataset.lang; ls.set('lang', state.lang); applyI18n(); if (state.offlineMap) setTiles(state.layer); renderFilters(); refresh(); go(state.tab); if (state.sel) openStore(state.sel); return; }
+    const lang = tgt.closest('[data-lang]'); if (lang) { state.lang = lang.dataset.lang; ls.set('lang', state.lang); applyI18n(); if (state.base === 'offline') setTiles('offline'); renderOfflineUi(); renderFilters(); refresh(); go(state.tab); if (state.sel) openStore(state.sel); return; }
     const rt = tgt.closest('[data-route]'); if (rt) { e.stopPropagation(); const id = rt.dataset.route; action(state.route.ids.includes(id) ? 'unroute' : 'route', id); return; }
     const act = tgt.closest('[data-act]'); if (act && !act.closest('.leaflet-popup')) { action(act.dataset.act, act.dataset.id); return; }
     const mm = tgt.closest('[data-mini]'); if (mm) { ls.set('miniMode', mm.dataset.mini); $$('[data-mini]').forEach(b => b.classList.toggle('on', b === mm)); if (state.sel) miniMap('sheetMini', state.sel); if (lastRoute?.order[0]) miniMap('nbsMini', lastRoute.order[0], { static: true, zoom: 17 }); return; }
     const cp = tgt.closest('[data-copy]'); if (cp) { copyText(cp.dataset.copy); return; }
     const op = tgt.closest('[data-open]'); if (op) { openStore(op.dataset.open); return; }
+    const dm = tgt.closest('[data-delmsg]'); if (dm) { api.saveMeta(dm.dataset.delmsg, { deleted: true }).then(renderChat); return; }
+    const cty = tgt.closest('[data-county]'); if (cty) { setCounty(cty.dataset.county); return; }
     if (tgt.closest('#actHide')) { ls.set('actHidden', true); renderActivity(); return; }
     if (tgt.closest('#actShow')) { ls.set('actHidden', false); renderActivity(); return; }
     if (tgt.closest('[data-todo]')) { state.priSeg = 'check'; go('priority'); return; }
@@ -1297,8 +1411,10 @@ function bind() {
   $('#listToggle').addEventListener('click', () => { const v = $('#view-map'); v.classList.toggle('list-open'); $('#listToggle span').textContent = v.classList.contains('list-open') ? t('showMap') : t('showList'); if (!v.classList.contains('list-open')) setTimeout(() => map.invalidateSize(), 320); });
   $('#locBtn').addEventListener('click', () => locate(ok => { if (ok) { map.setView([state.gps.lat, state.gps.lng], 14); refresh(); } }));
   $('#heatBtn').addEventListener('click', e => { state.heat = !state.heat; ls.set('heat', state.heat); e.currentTarget.classList.toggle('on', state.heat); e.currentTarget.setAttribute('aria-pressed', state.heat); drawHeat(); });
+  $('#offBtn').addEventListener('click', openOfflineCard);
+  $('#offBanner').addEventListener('click', e => { if (e.target.closest('#offLive')) goOffline(false); });
   $('#zoneBtn').addEventListener('click', e => { state.zones = !state.zones; ls.set('zones', state.zones); e.currentTarget.classList.toggle('on', state.zones); e.currentTarget.setAttribute('aria-pressed', state.zones); drawZones(); });
-  $('#layerBtn').addEventListener('click', () => { const k = state.layer === 'sat' ? 'streets' : 'sat'; setTiles(k); ls.set('layer', k); toast(t('layer_' + k)); });
+  $('#layerBtn').addEventListener('click', () => { const k = state.base === 'offline' ? state.layer : (state.layer === 'sat' ? 'streets' : 'sat'); state.offlineAuto = false; setTiles(k); ls.set('layer', k); renderOfflineUi(); toast(t('layer_' + k)); });
   $('#fitBtn').addEventListener('click', () => fitStores());
   $('#legend').addEventListener('click', e => {
     if (!e.target.closest('#legendBtn,#legendX')) return;
@@ -1331,6 +1447,7 @@ function bind() {
   // team forms (delegated)
   document.addEventListener('submit', async e => {
     const f = e.target; e.preventDefault();
+    if (f.id === 'chatForm') { const i = $('#chatInput'), v = i.value; i.value = ''; await sendChat(v); i.focus(); return; }
     if (f.id === 'profileForm') { state.user.name = $('#pName').value.trim(); ls.set('user', state.user); if (sb && sbUser) sb.auth.updateUser({ data: { name: state.user.name } }); renderSyncPill(); toast(t('saved')); }
     if (f.id === 'syncForm') { const url = $('#sUrl').value.trim(), key = $('#sKey').value.trim(); if (!/^https:\/\//.test(url) || key.length < 20) return; ls.set('sync', { url, key }); await initSupabase(); renderTeam(); }
     if (f.id === 'pwForm') {
@@ -1369,20 +1486,57 @@ function bind() {
 }
 
 /* ---------- offline map ---------- */
-async function probeOfflineMap() {
-  if (IS_FILE || !window.protomapsL) return false;
+async function probeFile(url) {
   try {
-    const r = await fetch(OFFLINE_MAP, { headers: { Range: 'bytes=0-6' } });
+    const r = await fetch(url, { headers: { Range: 'bytes=0-6' } });
     if (!(r.ok || r.status === 206)) return false;
-    const txt = new TextDecoder().decode((await r.arrayBuffer()).slice(0, 7));
-    return txt === 'PMTiles';
+    return new TextDecoder().decode((await r.arrayBuffer()).slice(0, 7)) === 'PMTiles';
   } catch { return false; }
+}
+async function probeOfflineMap() {
+  if (IS_FILE || !window.protomapsL) return null;
+  const [ca, region] = await Promise.all([probeFile(OFF.ca), probeFile(OFF.region)]);
+  return ca || region ? { ca, region } : null;
+}
+async function cachedSize(path) {
+  try { const c = await caches.open('ruta360-map-v1'); const hit = await c.match(new URL(path, location.href).href); if (!hit) return 0; let n = +hit.headers.get('content-length') || 0; if (!n) n = (await hit.blob()).size; return n; } catch { return 0; }
 }
 async function offlineMapStatus() {
   if (!state.offlineMap) return { k: 'none' };
-  try { const c = await caches.open('ruta360-map-v1'); const hit = await c.match(OFFLINE_MAP); if (hit) { let n = +hit.headers.get('content-length') || 0; if (!n) n = (await hit.blob()).size; return { k: 'saved', mb: Math.max(1, Math.round(n / 1048576)) }; } } catch {}
-  return { k: 'saving' };
+  const [ca, rg] = await Promise.all([cachedSize(OFF.ca), cachedSize(OFF.region)]);
+  const need = (state.offlineMap.ca ? 1 : 0) + (state.offlineMap.region ? 1 : 0), have = (ca ? 1 : 0) + (rg ? 1 : 0);
+  return { k: have >= need ? 'saved' : 'saving', mb: Math.max(1, Math.round((ca + rg) / 1048576)), ca: !!ca, rg: !!rg };
 }
+function goOffline(on, auto) {
+  state.offlineAuto = !!(on && auto);
+  setTiles(on ? 'offline' : state.layer);
+  if (state.sel) miniMap('sheetMini', state.sel);
+  renderOfflineUi();
+}
+function renderOfflineUi() {
+  const on = state.base === 'offline';
+  $('#offBtn')?.classList.toggle('on', on);
+  const ban = $('#offBanner');
+  if (ban) { ban.hidden = !on; ban.innerHTML = `${ICON.offline}<span>${navigator.onLine ? t('offPreview') : t('offNoSignal')}</span>${navigator.onLine ? `<button type="button" class="link" id="offLive">${t('offBackLive')}</button>` : ''}`; }
+}
+async function openOfflineCard() {
+  const st = await offlineMapStatus(), on = state.base === 'offline';
+  const line = (ok, avail, label) => `<div class="off-line">${ok ? `<span class="mini-ic done">${ICON.check}</span>` : `<span class="mini-ic wait">${ICON.cloud}</span>`}<span><b>${label}</b><small>${!avail ? t('offNotBuilt') : ok ? t('offSavedShort') : t('offSavingShort')}</small></span></div>`;
+  $('#modalCard').innerHTML = `<h2>${t('offlineMap')}</h2>
+    <p class="hint" style="margin-top:-6px">${t('offIntro')}</p>
+    ${line(st.ca, state.offlineMap?.ca, t('offCa'))}
+    ${line(st.rg, state.offlineMap?.region, t('offRegion'))}
+    <p class="hint">${st.k === 'saved' ? t('offTotal', { mb: st.mb }) : t('offKeepOpen')} ${t('offSatNote')}</p>
+    <div class="btn-row"><button type="button" class="btn ghost" id="offClose">${t('cancel')}</button>
+      ${st.k === 'saving' && state.offlineMap ? `<button type="button" class="btn" id="offSave">${ICON.cloud}${t('offSaveNow')}</button>` : ''}
+      <button type="button" class="btn primary" id="offToggle" style="flex:1">${on ? t('offBackLive') : t('offPreviewBtn')}</button></div>`;
+  $('#modal').hidden = false;
+  $('#offClose').onclick = () => { $('#modal').hidden = true; };
+  $('#offToggle').onclick = () => { $('#modal').hidden = true; goOffline(!on, false); };
+  const sv = $('#offSave'); if (sv) sv.onclick = () => { navigator.serviceWorker?.controller?.postMessage('cache-map'); toast(t('offSavingShort')); $('#modal').hidden = true; };
+}
+window.addEventListener('offline', () => { if (state.base !== 'offline') goOffline(true, true); });
+window.addEventListener('online', () => { if (state.offlineAuto) goOffline(false); else renderOfflineUi(); });
 
 /* ---------- boot ---------- */
 function boot() {
@@ -1396,14 +1550,17 @@ function boot() {
   $('#zoneBtn').classList.toggle('on', state.zones);
   go(location.hash.slice(1) || 'map');
   refresh();
-  setTimeout(() => fitStores(), 200);
+  if (!state.restoredView) setTimeout(() => fitStores(), 200);
   if (state.route.startMode === 'gps' && state.route.ids.length) locate(() => renderRoute());
   initSupabase().then(() => { if (!sb) geoQueueStart(); });
-  probeOfflineMap().then(ok => {
-    state.offlineMap = ok;
-    if (ok) { setTiles(state.layer); if (state.sel) openStore(state.sel); if (state.tab === 'route') renderRoute(); navigator.serviceWorker?.controller?.postMessage('cache-map'); }
+  probeOfflineMap().then(av => {
+    state.offlineMap = av;
+    if (av) navigator.serviceWorker?.controller?.postMessage('cache-map');
+    if (!navigator.onLine) goOffline(true, true);
     if (state.tab === 'team') renderTeam();
   });
+  if (!navigator.onLine) goOffline(true, true);
+  renderChatBadge();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 boot();

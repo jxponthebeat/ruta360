@@ -1,2 +1,1 @@
-The offline map file `sanjoaquin.pmtiles` is created here automatically by the GitHub Action
-(.github/workflows/deploy.yml) every time you push, and refreshed monthly. Map data © OpenStreetMap contributors.
+The offline maps `california.pmtiles` (whole state, zoom 0-10) and `region.pmtiles` (San Joaquin, Stanislaus and Sacramento counties, every street) are created here automatically by the GitHub Action on every push and refreshed monthly. Map data (c) OpenStreetMap contributors.
