@@ -440,15 +440,43 @@ const local = {
 let sb = null, sbUser = null, queue = ls.get('queue', []);
 function syncCfg() { const o = ls.get('sync', null); return o && o.url ? o : (CFG.supabaseUrl ? { url: CFG.supabaseUrl, key: CFG.supabaseAnonKey } : null); }
 function setSync(s) { state.sync = s; renderSyncPill(); }
+/* sign-in storage: saved in localStorage and mirrored to IndexedDB, so a cleared localStorage doesn't sign people out */
+const AUTH_KEY = 'ruta360-auth';
+const idb = (() => {
+  let dbp = null;
+  const open = () => dbp || (dbp = new Promise((res, rej) => { try { const r = indexedDB.open('ruta360', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); } }));
+  const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t2 = db.transaction('kv', mode), st = t2.objectStore('kv'), r = fn(st); t2.oncomplete = () => res(r && r.result); t2.onerror = () => rej(t2.error); }));
+  return { get: k => tx('readonly', st => st.get(k)).catch(() => null), set: (k, v) => tx('readwrite', st => st.put(v, k)).catch(() => {}), del: k => tx('readwrite', st => st.delete(k)).catch(() => {}) };
+})();
+const authStore = {
+  async getItem(k) {
+    let v = null; try { v = localStorage.getItem(k); } catch {}
+    if (v == null) { v = await idb.get(k); if (v != null) { try { localStorage.setItem(k, v); } catch {} } }
+    if (v == null && k === AUTH_KEY) {   // one-time move from Supabase's default key, so nobody is signed out by this update
+      try { const c = syncCfg(), ref = c && new URL(c.url).hostname.split('.')[0], old = ref && localStorage.getItem(`sb-${ref}-auth-token`); if (old) { v = old; localStorage.setItem(k, v); await idb.set(k, v); } } catch {}
+    }
+    return v;
+  },
+  async setItem(k, v) { try { localStorage.setItem(k, v); } catch {} await idb.set(k, v); },
+  async removeItem(k) { try { localStorage.removeItem(k); } catch {} await idb.del(k); },
+};
 async function initSupabase() {
   const c = syncCfg();
   if (!c || !window.supabase) { setSync('local'); return; }
   try {
-    sb = window.supabase.createClient(c.url, c.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
-    const { data } = await sb.auth.getSession();
-    sbUser = data.session?.user || null;
-    sb.auth.onAuthStateChange((_e, session) => {
-      const was = sbUser?.id; sbUser = session?.user || null;
+    try { navigator.storage?.persist?.(); } catch {}   // ask the browser to keep this app's storage (sign-in, offline data)
+    sb = window.supabase.createClient(c.url, c.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: AUTH_KEY, storage: authStore } });
+    // use the saved sign-in immediately (works with no signal), then let Supabase refresh it in the background
+    let saved = null; try { saved = JSON.parse(await authStore.getItem(AUTH_KEY) || 'null'); } catch {}
+    sbUser = saved && saved.user && saved.refresh_token ? saved.user : null;
+    const live = await Promise.race([sb.auth.getSession().then(r => r.data?.session || null).catch(() => undefined), new Promise(r => setTimeout(() => r(undefined), 3500))]);
+    if (live) sbUser = live.user;
+    else if (live === null && navigator.onLine && !saved) sbUser = null;   // genuinely signed out
+    sb.auth.onAuthStateChange((ev, session) => {
+      const was = sbUser?.id;
+      if (session?.user) sbUser = session.user;
+      else if (ev === 'SIGNED_OUT') sbUser = null;   // only a real sign-out (button, or the account was removed) signs you out
+      else return;                                    // no signal / refresh pending: keep the saved sign-in
       if (sbUser && sbUser.id !== was) startLive();
       if (!sbUser) setSync('signin');
       renderTeam();
@@ -543,7 +571,7 @@ async function flushQueue() {
   queue = rest; ls.set('queue', queue);
   if (!rest.length && state.sync === 'offline') setSync('live');
 }
-window.addEventListener('online', () => { flushQueue(); if (sb && sbUser) setSync('live'); geoQueueStart(); });
+window.addEventListener('online', () => { if (sb) sb.auth.getSession().catch(() => {}); flushQueue(); if (sb && sbUser) setSync('live'); geoQueueStart(); });
 window.addEventListener('offline', () => { if (sb) setSync('offline'); });
 setInterval(flushQueue, 30000);
 
@@ -3252,6 +3280,7 @@ function go(tab) {
   $$('.view').forEach(v => { v.hidden = v.dataset.view !== tab; });
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   if (location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
+  try { sessionStorage.setItem('ruta360:tab', tab); } catch {}
   if (tab === 'map' || tab === 'route') moveMap(tab);
   if (tab === 'route') { renderRoute(); syncMarkers([]); const ids = [...lastRoute.done, ...lastRoute.order]; if (ids.length) setTimeout(() => fitStores(ids), 80); }
   if (map) drawZones();
@@ -3514,7 +3543,15 @@ function boot() {
   renderFilters();
   $('#heatBtn').classList.toggle('on', state.heat);
   $('#zoneBtn').classList.toggle('on', state.zones);
-  go(location.hash.slice(1) || 'map');
+  // always open on the Map. Only a tap on a push notification (link has ?from=push) opens straight to its tab.
+  const qs = new URLSearchParams(location.search), fromPush = qs.get('from') === 'push';
+  // a refresh keeps the tab you were on; a fresh open of the app starts on the Map
+  let isReload = false;
+  try { const nav = performance.getEntriesByType('navigation')[0]; isReload = nav ? nav.type === 'reload' : performance.navigation?.type === 1; } catch {}
+  const lastTab = (() => { try { return sessionStorage.getItem('ruta360:tab'); } catch { return null; } })();
+  const startTab = fromPush ? (location.hash.slice(1) || 'map') : isReload ? (location.hash.slice(1) || lastTab || 'map') : 'map';
+  if (fromPush) history.replaceState(null, '', location.pathname + '#' + startTab);
+  go(startTab);
   refresh();
   if (!state.restoredView) setTimeout(() => fitStores(), 200);
   if (state.route.startMode === 'gps' && state.route.ids.length) locate(() => renderRoute());
