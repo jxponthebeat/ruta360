@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="css/app.css?v=27">
+<link rel="stylesheet" href="css/app.css?v=32">
 </head>
 <body>
 <div id="app" class="app">
@@ -31,6 +31,7 @@
       <span class="brand-txt"><b>Ruta360</b><small data-i18n="tagline">Territory intelligence</small></span>
     </a>
     <div class="top-right">
+      <button class="wx" id="wx" type="button" hidden aria-label="Weather"><span class="wx-ic" id="wxIc"></span><b class="wx-t" id="wxT"></b><span class="wx-d" id="wxD"></span></button>
       <button class="sync-pill" id="syncPill" type="button" data-go="team"><i></i><span id="syncTxt">Local</span></button>
       <div class="lang" role="group" aria-label="Language">
         <button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button>
@@ -188,8 +189,9 @@
     <!-- TEAM -->
     <section class="view scroll-view" id="view-admin" data-view="admin" hidden>
       <div class="page">
-        <div class="adm-head"><div><h1 data-i18n="admTitle">Admin</h1><p class="hint" data-i18n="admLede">Only Jesse, Genesis and Juan see this tab.</p></div><div class="chips scroller" id="admPer"></div></div>
+        <div class="adm-head"><div><h1 data-i18n="admTitle">Admin</h1><p class="hint" data-i18n="admLede">Only Jesse, Genesis and Juan see this tab.</p><p class="hint adm-hist" id="admHist"></p></div><div class="chips scroller" id="admPer"></div></div>
         <div class="card mk-card" id="mkCard" hidden></div>
+        <div class="card mk-card gps-card" id="gpsCard" hidden></div>
         <div class="card pulse-card" id="pulseCard"></div>
         <div class="adm-kpis" id="admKpis"></div>
         <div class="grid2 adm-two">
@@ -197,6 +199,7 @@
           <div class="card board-card" id="boardCard"></div>
         </div>
         <div class="card fb-card" id="fbCard"></div>
+        <div class="card photo-card" id="photoCard"></div>
         <div class="card unsure-card" id="unsureCard"></div>
         <div class="card sales-card" id="salesCard"></div>
         <div class="card" id="expCard"></div>
@@ -233,6 +236,7 @@
     </section>
   </main>
 
+  <div class="wx-pop" id="wxPop" hidden></div>
   <!-- Store detail: right drawer on desktop, bottom sheet on phone -->
   <div class="scrim" id="scrim" hidden></div>
   <aside class="sheet" id="sheet" aria-modal="true" role="dialog" aria-labelledby="sheetTitle" hidden>
@@ -248,14 +252,14 @@
 </div>
 
 <noscript><p style="padding:24px;color:#fff">Ruta360 needs JavaScript.</p></noscript>
-<script src="config.js?v=27"></script>
-<script src="data/stores.js?v=27"></script>
+<script src="config.js?v=32"></script>
+<script src="data/stores.js?v=32"></script>
 <script src="data/geo.js" onerror="window.RUTA_GEO=window.RUTA_GEO||{}"></script>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/leaflet-heat.js"></script>
 <script src="vendor/protomaps-leaflet.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="js/i18n.js?v=27"></script>
-<script src="js/app.js?v=27"></script>
+<script src="js/i18n.js?v=32"></script>
+<script src="js/app.js?v=32"></script>
 </body>
 </html>

@@ -58,6 +58,8 @@ const ICON = {
   skip: '<svg viewBox="0 0 24 24"><path d="m5 5 8 7-8 7V5Zm12 0v14"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.6"/></svg>',
+  bell: '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -178,7 +180,7 @@ function visitsFor(id) {
 const RECHECK = '#recheck';
 const isRecheck = v => v.outcome === 'closed' && String(v.note || '').startsWith(RECHECK);
 function lastCover(id) {   // newest serviced visit, unless someone marked "not sure" after it
-  for (const v of visitsFor(id)) { if (isRecheck(v)) return null; if (COVER_OUTCOMES.has(v.outcome)) return v; }
+  for (const v of visitsFor(id)) { if (isRecheck(v)) return null; if (COVER_OUTCOMES.has(v.outcome) && gpsCounts(v)) return v; }
   return null;
 }
 function lastRecheck(id) { const v = visitsFor(id)[0]; return v && isRecheck(v) ? v : null; }
@@ -408,7 +410,12 @@ const local = {
     state.settings = Object.assign({ prices: {}, cycle: 15 }, ls.get('settings', {}));
     mergePregeo();
   },
-  persist() { ls.set('visits', state.visits.slice(-5000)); ls.set('geo', state.geo); ls.set('meta', state.meta); ls.set('settings', state.settings); },
+  persist() {   // keep the phone's offline copy small: last 90 days of visits/orders/chat, everything else in full
+    const cut = new Date(Date.now() - HIST_DAYS * DAY).toISOString();
+    const vis = state.visits.filter(v => v.created_at >= cut).slice(-5000), keep = new Set(vis.map(v => 'order:' + v.id));
+    const meta = {}; for (const [k, v] of Object.entries(state.meta)) { if (k.startsWith('order:') ? keep.has(k) : k.startsWith('chat:') ? (v && v.at >= cut) : true) meta[k] = v; }
+    ls.set('visits', vis); ls.set('geo', state.geo); ls.set('meta', meta); ls.set('settings', state.settings);
+  },
 };
 let sb = null, sbUser = null, queue = ls.get('queue', []);
 function syncCfg() { const o = ls.get('sync', null); return o && o.url ? o : (CFG.supabaseUrl ? { url: CFG.supabaseUrl, key: CFG.supabaseAnonKey } : null); }
@@ -439,14 +446,18 @@ async function startLive() {
   if (!state.user.name) state.user.name = (sbUser.email || '').split('@')[0];
   ls.set('user', state.user);
   try {
-    const since = new Date(Date.now() - 180 * DAY).toISOString();
-    const [v, g, m, s] = await Promise.all([
-      sb.from('ruta_visits').select('*').gte('created_at', since).order('created_at', { ascending: true }).limit(10000),
+    // only the last 90 days of visits, orders and chat load at start; older history loads on demand (loadHistory)
+    const since = new Date(Date.now() - HIST_DAYS * DAY).toISOString();
+    const [v, g, m, m2, s] = await Promise.all([
+      sb.from('ruta_visits').select('*').gte('created_at', since).order('created_at', { ascending: true }).limit(20000),
       sb.from('ruta_geo').select('*'),
-      sb.from('ruta_store_meta').select('*').limit(50000),
+      sb.from('ruta_store_meta').select('*').not('store_id', 'like', 'order:%').not('store_id', 'like', 'chat:%').limit(20000),
+      sb.from('ruta_store_meta').select('*').or('store_id.like.order:%,store_id.like.chat:%').gte('updated_at', since).limit(30000),
       sb.from('ruta_settings').select('*'),
     ]);
-    for (const r of [v, g, m, s]) if (r.error) throw r.error;
+    for (const r of [v, g, m, m2, s]) if (r.error) throw r.error;
+    m.data = m.data.concat(m2.data);
+    histFrom = since;
     const serverIds = new Set(v.data.map(x => x.id)), oldId = ls.get('user', {}).localId;
     const pendingLocal = state.visits.filter(x => !serverIds.has(x.id) && !queue.some(q => q.row && q.row.id === x.id));
     state.visits = v.data;
@@ -462,7 +473,8 @@ async function startLive() {
     const ch = sb.channel('ruta-db')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_visits' }, onVisitChange)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_geo' }, p => { const r = p.new; if (r?.store_id) { state.geo[r.store_id] = { lat: r.lat, lng: r.lng, q: r.quality, src: r.source }; refreshSoon(); } })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_store_meta' }, p => { const r = p.new; if (r?.store_id) { const isNew = !state.meta[r.store_id]; state.meta[r.store_id] = r.data || {}; if (isChatId(r.store_id)) { renderChat(); if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted) { const rr = roleById(r.data?.rep_id); SFX.play(rr ? 'chat-' + rr : 'chat'); } if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted && state.tab !== 'team') toast(t('chatNew', { r: r.data?.rep || '?' }) + ': ' + String(r.data?.body || '').slice(0, 60)); return; } if (String(r.store_id).startsWith('presence:')) { if (state.tab === 'admin') renderLive(); return; }
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_store_meta' }, p => { const r = p.new; if (r?.store_id) { const isNew = !state.meta[r.store_id]; state.meta[r.store_id] = r.data || {}; if (isChatId(r.store_id)) { renderChat(); if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted) { const rr = roleById(r.data?.rep_id); SFX.play(rr ? 'chat-' + rr : 'chat'); } if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted && state.tab !== 'team') toast(t('chatNew', { r: r.data?.rep || '?' }) + ': ' + String(r.data?.body || '').slice(0, 60)); return; } if (String(r.store_id).startsWith('push:')) return;
+        if (String(r.store_id).startsWith('presence:')) { if (state.tab === 'admin') renderLive(); return; }
         if (isNew && String(r.store_id).startsWith('order:') && r.data?.rating && r.data.rating <= 3 && r.data?.kind !== 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('chat-dev'); toast(t('fbNew', { n: r.data.rating, r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#fbCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); }
         if (isNew && String(r.store_id).startsWith('order:') && r.data?.kind === 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('chat-dev'); toast(t('uqNew', { r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#unsureCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); } buildStores(); refreshSoon(); } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_settings' }, p => { const r = p.new; if (r?.key) { state.settings[r.key] = r.value; rankSpenders(); refreshSoon(); } })
@@ -472,7 +484,7 @@ async function startLive() {
     pres.on('presence', { event: 'sync' }, () => { state.presence = pres.presenceState(); state.online = Object.keys(state.presence).length || 1; renderSyncPill(); if (state.tab === 'admin') renderLive(); const o = $('#onlineTxt'); if (o) o.textContent = t('online', { n: state.online }); })
       .subscribe(async st => { if (st === 'SUBSCRIBED') { await presTrack(); presSave(); } });
     channels = [ch, pres];
-    buildStores(); flushQueue(); refresh(); renderChat(); geoQueueStart();
+    buildStores(); flushQueue(); flushPhotos(); refresh(); renderChat(); geoQueueStart();
   } catch (e) { console.warn('sync load failed', e); setSync('offline'); }
 }
 function onVisitChange(p) {
@@ -795,7 +807,7 @@ function locate(cb) {
     if (meMarker) meMarker.setLatLng([state.gps.lat, state.gps.lng]);
     else meMarker = L.marker([state.gps.lat, state.gps.lng], { icon: L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }), zIndexOffset: 2000 }).addTo(map);
     cb && cb(true);
-  }, () => { toast(t('gpsDenied')); cb && cb(false); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  }, () => { toast(t('gpsDenied')); cb && cb(false); }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
 }
 
 /* =========================================================
@@ -1037,14 +1049,15 @@ function placements() {   // first time a product went into a store (from sales 
 }
 function renderAdminNav() {
   const ok = canAdmin(), b = $('#adminTab'); if (b) b.hidden = !ok;
-  const n = ok ? unsureOpen().length + fbOpen().length + mkPending().length : 0, bd = $('#adminBadge'); if (bd) { bd.hidden = !n; bd.textContent = n; }
+  const n = ok ? unsureOpen().length + fbOpen().length + mkPending().length + gpsPending().length : 0, bd = $('#adminBadge'); if (bd) { bd.hidden = !n; bd.textContent = n; }
   if (!ok && state.tab === 'admin') go('team');
 }
 function renderAdmin() {
   if (!canAdmin()) return;
   renderAdminNav();
   const per = [['today', t('wkToday')], ['7', t('days', { n: 7 })], ['30', t('days', { n: 30 })], ['all', t('wkAll')]];
-  $('#admPer').innerHTML = per.map(([k, l]) => `<button type="button" class="chip${wkState.per === k ? ' on' : ''}" data-admper="${k}">${esc(l)}</button>`).join('');
+  $('#admPer').innerHTML = per.map(([k, l]) => `<button type="button" class="chip${wkState.per === k ? ' on' : ''}" data-admper="${k}">${esc(l)}</button>`).join('') + (histFrom ? `<button type="button" class="chip hist-chip" data-hist="90">${ICON.undo}${t('histMore')}</button>` : '');
+  const hn = $('#admHist'); if (hn) hn.textContent = histLabel();
   const V = state.visits.filter(v => inPeriod(v) && BYID[v.store_id]);
   let cases = 0, amt = 0, priced = true, expC = 0, expI = 0, loss = 0, lossPriced = true;
   const byKind = {};
@@ -1058,7 +1071,7 @@ function renderAdmin() {
     + K(pl.length, t('admNew'), 'good') + K((byKind.checkin || 0) + (byKind.lead || 0), t('admChecks'), '', `${byKind.checkin || 0} ${t('kCheckin').toLowerCase()} · ${byKind.lead || 0} ${t('kLead').toLowerCase()}`)
     + K(byKind.swap || 0, t('kSwap')) + K(uq.length, t('kUnsureShort'), uq.length ? 'hot' : '')
     + (() => { const r = V.map(v => actOf(v)?.rating).filter(Boolean), a = r.length ? r.reduce((x, y) => x + y, 0) / r.length : 0, lo = fbOpen().length; return K(r.length ? a.toFixed(1) + '★' : '—', t('fbAvgK'), lo ? 'hot' : r.length ? 'good' : '', lo ? t('fbOpenK', { n: lo }) : r.length ? t('fbCount', { n: r.length }) : ''); })();
-  renderMistakes(); renderPulse(); renderLive(); renderBoard(V); renderFeedback(V); renderUnsure(); renderSales(V); renderExpired(V); renderPlacements(pl); renderChecks(V); renderWork(); renderPacks();
+  renderMistakes(); renderGps(); renderPulse(); renderLive(); renderBoard(V); renderFeedback(V); renderPhotos(V); renderUnsure(); renderSales(V); renderExpired(V); renderPlacements(pl); renderChecks(V); renderWork(); renderPacks();
 }
 /* ---------- admin live pulse: animated income chart, growth vs previous period, product mix */
 let pulseSig = '';
@@ -1194,6 +1207,7 @@ function renderFeedback(V) {
         <div class="fb-top"><span class="stars-sm ${low ? 'low' : 'high'}">${'★'.repeat(m.rating)}<i>${'★'.repeat(5 - m.rating)}</i></span>${pri ? `<span class="badge winback">${t('fbPriorityOne')}</span>` : low && done.length ? `<span class="badge">${t('fbHandled')}</span>` : ''}<span class="muted" style="margin-left:auto">${ago(v.created_at)}</span></div>
         <div class="fb-store" data-open="${s.id}"><b>${esc(s.n)}</b><span class="muted">${esc(fullAddr(s))}</span></div>
         <div class="fb-by"><span class="fb-lbl">${t('fbBy')}</span> ${v.rep_name && v.rep_name !== '—' ? nameHtml(v.rep_name, true, v.rep_id) : `<b>${t('fbNoName')}</b>`} · <span class="kbadge k-${kindOf(v)}">${esc(outcomeLabel(v))}</span>${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('casesWord') : ''}</div>
+        ${photoStrip(v)}
         ${m.fb ? `<div class="fb-quote">“${esc(m.fb)}”</div>` : `<div class="muted" style="font-size:12.5px">${t('fbNoText')}</div>`}
         ${done.length ? `<div class="fb-steps">${done.map(st => `<div>${ICON.check}<span>${stepTxt(st)}</span></div>`).join('')}</div>` : ''}
         ${canAdmin() ? `<button type="button" class="btn sm ghost fb-rm" data-rm="${v.id}">${ICON.trash}${t('rmShort')}</button>` : ''}
@@ -1221,7 +1235,8 @@ function liveUsers() {
     if (ts >= today0) { u.today++; u.cases += Object.values(actOf(v)?.items || {}).reduce((a, n) => a + n, 0); }
     if (!u.seen || v.created_at > u.seen) u.seen = v.created_at; });
   if (U[state.user.id]) { const me = U[state.user.id]; me.online = me.online || state.sync === 'live'; me.active = me.active || !document.hidden; }
-  return Object.values(U).map(u => { u.st = u.online ? (u.active ? (u.last && now - new Date(u.last.created_at).getTime() < 90 * 60000 ? 'working' : 'online') : 'away') : 'offline'; return u; })
+  const hid = state.settings.hiddenUsers || {};
+  return Object.values(U).filter(u => !hid[u.id]).map(u => { u.st = u.online ? (u.active ? (u.last && now - new Date(u.last.created_at).getTime() < 90 * 60000 ? 'working' : 'online') : 'away') : 'offline'; return u; })
     .sort((a, b) => ['working', 'online', 'away', 'offline'].indexOf(a.st) - ['working', 'online', 'away', 'offline'].indexOf(b.st) || String(b.seen || '').localeCompare(String(a.seen || '')));
 }
 function renderLive() {
@@ -1233,7 +1248,40 @@ function renderLive() {
       <span class="lu-av av${avClass(u.name, u.id)}">${esc((u.name || '?').slice(0, 2).toUpperCase())}<i class="lu-dot"></i></span>
       <div class="lu-main"><b>${nameHtml(u.name, true, u.id)}</b><span class="lu-st">${t('lu_' + u.st)}${u.st === 'offline' || u.st === 'away' ? (u.seen ? ' · ' + t('luSeen', { w: ago(u.seen) }) : '') : ''}</span>
         ${u.last ? `<span class="muted lu-last" data-open="${u.last.store_id}">${t('luLast')}: ${esc(outcomeLabel(u.last))} · ${esc(BYID[u.last.store_id]?.n || '')} · ${ago(u.last.created_at)}</span>` : ''}</div>
-      <div class="lu-today"><b class="num">${u.today}</b><span>${t('luVisits')}</span>${u.cases ? `<small>${fmtC(u.cases)} ${t('casesWord')}</small>` : ''}</div></div>`).join('') : `<div class="empty-st">${t('luEmpty')}</div>`}</div>`;
+      <div class="lu-today"><b class="num">${u.today}</b><span>${t('luVisits')}</span>${u.cases ? `<small>${fmtC(u.cases)} ${t('casesWord')}</small>` : ''}${canAdmin() && u.id !== state.user.id ? `<button type="button" class="lu-rm" data-lurm="${esc(u.id)}" data-luname="${esc(u.name)}" aria-label="${t('luRm')}">${ICON.trash}${t('luRmShort')}</button>` : ''}</div></div>`).join('') : `<div class="empty-st">${t('luEmpty')}</div>`}</div>
+    ${(() => { const H = Object.entries(state.settings.hiddenUsers || {}); return canAdmin() && H.length ? `<details class="lu-hidden"><summary>${t('luHiddenT', { n: H.length })}</summary>${H.map(([id, h]) => `<div class="adm-line"><span><b>${esc(h.name || '—')}</b><small>${t('luHiddenBy', { r: esc(h.by || '—'), w: ago(h.at) })}</small></span><button type="button" class="btn sm" data-lurestore="${esc(id)}">${t('luRestore')}</button></div>`).join('')}</details>` : ''; })()}`;
+}
+
+/* ---------- remove a user from Live users (bosses/dev), two confirmations, logged, can be restored */
+function removeUserModal(id, name) {
+  if (!canAdmin() || id === state.user.id) return;
+  const step1 = () => {
+    $('#modalCard').innerHTML = `<h2>${t('luRmTitle', { n: esc(name) })}</h2>
+      <p class="hint" style="margin-top:-4px">${t('luRmInfo')}</p>
+      <label class="chk"><input type="checkbox" id="luSure"> <span>${t('luRmSure', { n: esc(name) })}</span></label>
+      <div class="btn-row" style="margin-top:12px"><button type="button" class="btn ghost" id="luC">${t('cancel')}</button><button type="button" class="btn primary" id="luNext" style="flex:1" disabled>${t('luRmNext')}</button></div>`;
+    $('#luSure').onchange = e => { $('#luNext').disabled = !e.target.checked; };
+    $('#luC').onclick = () => { $('#modal').hidden = true; };
+    $('#luNext').onclick = step2;
+  };
+  const step2 = () => {
+    $('#modalCard').innerHTML = `<div class="lu-final">${ICON.trash}</div><h2 style="text-align:center">${t('luRmFinal')}</h2>
+      <p class="hint" style="text-align:center">${t('luRmFinalInfo', { n: esc(name) })}</p>
+      <div class="btn-row" style="margin-top:12px"><button type="button" class="btn ghost" id="luBack">${t('luBack')}</button><button type="button" class="btn danger" id="luGo" style="flex:1">${ICON.trash}${t('luRmGo')}</button></div>`;
+    $('#luBack').onclick = step1;
+    $('#luGo').onclick = async () => {
+      const rec = { at: new Date().toISOString(), by: myName(), byId: state.user.id, name };
+      await api.saveSetting('hiddenUsers', Object.assign({}, state.settings.hiddenUsers || {}, { [id]: rec }));
+      await api.saveSetting('actClearLog', (state.settings.actClearLog || []).concat([{ at: rec.at, by: rec.by, id: state.user.id, list: 'user', name }]).slice(-80));
+      $('#modal').hidden = true; renderAdmin();
+      toast(t('luRmDone', { n: name }), { label: t('undo'), fn: () => restoreUser(id) });
+    };
+  };
+  step1(); $('#modal').hidden = false;
+}
+async function restoreUser(id) {
+  const H = Object.assign({}, state.settings.hiddenUsers || {}); delete H[id];
+  await api.saveSetting('hiddenUsers', H); renderAdmin(); toast(t('luRestored'));
 }
 
 /* ---------- leaderboard: who sold the most, by category or single product, with full analytics */
@@ -1308,7 +1356,7 @@ function reportMistake(vid) {
   $('#mkC').onclick = () => { $('#modal').hidden = true; };
   $('#mkGo').onclick = async () => {
     const why = $('#mkWhy').value.trim(); if (!why) { toast(t('mkNeed')); return; }
-    await api.saveMeta('order:' + vid, { mistake: { status: 'pending', by: myName(), id: state.user.id, at: new Date().toISOString(), reason: why } });
+    await api.saveMeta('order:' + vid, { sn: BYID[v.store_id]?.n || '', rep: v.rep_name, rep_id: v.rep_id, mistake: { status: 'pending', by: myName(), id: state.user.id, at: new Date().toISOString(), reason: why } });
     await postChat(t('mkChat', { k: outcomeLabel(v), s: BYID[v.store_id]?.n || '', why }), { mk: true, mkStore: v.store_id });
     $('#modal').hidden = true; toast(t('mkSent')); bump(); refresh(); if (state.sel === v.store_id) openStore(v.store_id);
   };
@@ -1477,26 +1525,26 @@ function renderWork() {
   $('#wkSum').innerHTML = S.length ? `<div class="wk-table"><div class="wk-tr wk-th"><span>${t('wkRep')}</span><span>${t('wkVisits')}</span><span>${t('wkCases')}</span><span>${t('kSale')}</span><span>${t('kSwap')}</span><span>${t('kCheckin')}</span><span>${t('kLead')}</span><span>${t('kUnsureShort')}</span></div>${S.map(r => `<div class="wk-tr"><span>${nameHtml(r.n, false, r.id)}</span><span>${r.visits}</span><span><b>${fmtC(r.cases)}</b></span><span>${r.sale}</span><span>${r.swap}</span><span>${r.checkin}</span><span>${r.lead}</span><span class="${r.unsure ? 'hot' : ''}">${r.unsure}</span></div>`).join('')}</div>` : '';
   const P = Object.entries(prod).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   $('#wkProd').innerHTML = P.length ? `<div class="sku-group">${t('wkBrought')}</div><div class="pick-chips">${P.map(([p, n]) => `<span class="chip sm"><b>${fmtC(n)}</b>&nbsp;${esc(skuName(p))}</span>`).join('')}</div>` : '';
-  const clears = wkState.kind === 'all' && wkState.rep === 'all' ? (state.settings.actClearLog || []).map(c => ({ clear: true, created_at: c.at, rep_name: c.by, rep_id: c.id, list: c.list })) : [];
+  const clears = wkState.kind === 'all' && wkState.rep === 'all' ? (state.settings.actClearLog || []).map(c => ({ clear: true, created_at: c.at, rep_name: c.by, rep_id: c.id, list: c.list, name: c.name })) : [];
   const removed = wkState.kind === 'all' && wkState.rep === 'all' ? (state.settings.removedLog || []).filter(r => new Date(r.at).getTime() >= admPeriodStart()).map(r => ({ removed: r, created_at: r.at, rep_name: r.by, rep_id: r.id })) : [];
   const feed = rows.concat(clears, removed).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 150);
   $('#feed').innerHTML = feed.length ? feed.map(v => {
     if (v.removed) { const r = v.removed, ov = r.visit || {}; return `<div class="feed-row clear-row rm-row"><span class="av${avClass(r.by, r.id)}">${esc((r.by || '?').slice(0, 2).toUpperCase())}</span><div>${nameHtml(r.by, false, r.id)} · ${r.self ? t('rmLogSelf') : t('rmLog', { d: esc(ov.rep_name || '—') })}<div class="muted">${esc(BYID[ov.store_id]?.n || '')}${ov.outcome ? ' · ' + esc(outcomeLabel(ov)) : ''}${r.reason ? ' · “' + esc(r.reason) + '”' : ''}</div></div><span class="muted">${ago(r.at)}</span></div>`; }
-    if (v.clear) return `<div class="feed-row clear-row"><span class="av${avClass(v.rep_name, v.rep_id)}">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div>${nameHtml(v.rep_name, false, v.rep_id)} · ${v.list === 'fb' ? t('clrLogFb') : v.list === 'uq' ? t('clrLogUq') : t('actClearedBy')}<div class="muted">${t('actClearedNote')}</div></div><span class="muted">${ago(v.created_at)}</span></div>`;
+    if (v.clear) return `<div class="feed-row clear-row"><span class="av${avClass(v.rep_name, v.rep_id)}">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div>${nameHtml(v.rep_name, false, v.rep_id)} · ${v.list === 'fb' ? t('clrLogFb') : v.list === 'uq' ? t('clrLogUq') : v.list === 'user' ? t('luLog', { n: esc(v.name || '') }) : t('actClearedBy')}<div class="muted">${t('actClearedNote')}</div></div><span class="muted">${ago(v.created_at)}</span></div>`;
     const s = BYID[v.store_id], kd = kindOf(v), det = actDetail(v), m = actOf(v);
     return `<div class="feed-row wk-${kd}" data-open="${s.id}" style="cursor:pointer"><span class="av${avClass(v.rep_name, v.rep_id)}">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div><b>${nameHtml(v.rep_name, true, v.rep_id)}</b> <span class="kbadge k-${kd}">${esc(outcomeLabel(v))}</span>${v.cases ? ' · <b>' + fmtC(v.cases) + ' ' + t('casesWord') + '</b>' : ''}${kd === 'unsure' && m?.status && m.status !== 'open' ? ` <span class="badge ${m.status === 'won' ? 'ok' : ''}">${t('uqS_' + m.status)}</span>` : ''}
-      <div class="muted">${esc(s.n)}, ${esc(s.c)}</div>${det ? `<div class="wk-det">${det}</div>` : ''}${noteText(v) ? `<div class="muted">“${esc(noteText(v))}”</div>` : ''}</div><span class="muted">${ago(v.created_at)}</span></div>`;
+      <div class="muted">${esc(s.n)}, ${esc(s.c)} ${gpsBadge(v)}</div>${det ? `<div class="wk-det">${det}</div>` : ''}${photoStrip(v)}${noteText(v) ? `<div class="muted">“${esc(noteText(v))}”</div>` : ''}</div><span class="muted">${ago(v.created_at)}</span></div>`;
   }).join('') : `<div class="empty-st">${t('noActivity')}</div>`;
   const ot = $('#onlineTxt'); if (ot) ot.textContent = state.sync === 'live' ? t('online', { n: state.online }) : '';
 }
 function exportWorkCsv() {
   const L = state.lang; state.lang = 'en';
-  const head = ['Date', 'Time', 'Team member', 'Type', 'Store', 'Chain', 'Address', 'City', 'County', 'Cases sold', 'Products brought in', 'Products taken out (swap)', 'Products brought in (swap)', 'Expired', 'Expired unit', 'Value loss', 'Shelf stock', 'Not sure reasons', 'Interested in', 'Contact', 'Sample left', 'Not sure status', 'Handled by', 'Stars', 'Feedback', 'Boss follow-up', 'Note'];
+  const head = ['Date', 'Time', 'Team member', 'Type', 'Store', 'Chain', 'Address', 'City', 'County', 'Cases sold', 'Products brought in', 'Products taken out (swap)', 'Products brought in (swap)', 'Expired', 'Expired unit', 'Value loss', 'Shelf stock', 'Not sure reasons', 'Interested in', 'Contact', 'Sample left', 'Not sure status', 'Handled by', 'Stars', 'Feedback', 'Boss follow-up', 'GPS check-in', 'Distance from store (m)', 'Photos', 'Note'];
   const rows = workRows().map(v => {
     const s = BYID[v.store_id], m = actOf(v) || {}, d = new Date(v.created_at);
     return [d.toLocaleDateString('en-CA'), d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), v.rep_name || '', outcomeLabel(v), s.n, chainOf(s).name || '', s.a, s.c, (COUNTIES.find(c => c.k === s.k) || {}).n || '', v.cases || '',
       itemsTxt(m.items).replace(/×/g, 'x'), itemsTxt(m.swapOut).replace(/×/g, 'x'), itemsTxt(m.swapIn).replace(/×/g, 'x'), itemsTxt(m.expired).replace(/×/g, 'x'), m.expired ? (m.expUnit === 'item' ? 'items' : 'cases') : '', m.expired && expValue(m).val ? expValue(m).val.toFixed(2) : '', m.stock ? t('stock_' + m.stock) : '', (m.reasons || []).map(r => t('why_' + r)).join('; '), (m.interest || []).map(skuName).join('; '),
-      m.contact ? [m.contact.name, m.contact.phone].filter(Boolean).join(' ') : '', m.sample ? 'Yes' : '', kindOf(v) === 'unsure' ? t('uqS_' + (m.status || 'open')) : '', m.resolved ? m.resolved.by + (m.resolved.note ? ': ' + m.resolved.note : '') : m.claim ? m.claim.by : '', m.rating || '', m.fb || '', (m.fbSteps || []).map(st => t('fbStep_' + st.k) + ' (' + st.by + ')').join('; '), noteText(v)];
+      m.contact ? [m.contact.name, m.contact.phone].filter(Boolean).join(' ') : '', m.sample ? 'Yes' : '', kindOf(v) === 'unsure' ? t('uqS_' + (m.status || 'open')) : '', m.resolved ? m.resolved.by + (m.resolved.note ? ': ' + m.resolved.note : '') : m.claim ? m.claim.by : '', m.rating || '', m.fb || '', (m.fbSteps || []).map(st => t('fbStep_' + st.k) + ' (' + st.by + ')').join('; '), m.gps ? (m.gps.ok ? 'Verified' : m.gpsOk ? 'Approved by ' + m.gpsOk.by : 'Not verified (' + m.gps.why + ')') : '', m.gps?.dist ?? '', m.photos ? [...(m.photos.before || []), ...(m.photos.after || [])].map(photoUrl).filter(u => !u.startsWith('data:')).join(' ') : '', noteText(v)];
   });
   state.lang = L;
   const cell = x => { const v = String(x ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -1712,6 +1760,277 @@ function exportContactsCsv() {
   });
   const cell = x => { const v = String(x ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
   downloadFile(`El Cejas store contacts ${td}.csv`, '﻿' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
+}
+
+/* ---------- weather in the header: Open-Meteo (free, no key), device location when allowed, area center otherwise */
+const WX_IC = {
+  sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>',
+  moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>',
+  part: '<svg viewBox="0 0 24 24"><path d="M8.5 3.5v1.6M3.5 8.5h1.6M4.9 4.9 6 6M12.1 4.9 11 6"/><path d="M5.7 11.2A3.6 3.6 0 1 1 11.6 7"/><path d="M8.5 19.5h9a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 8.5 19.5Z"/></svg>',
+  partn: '<svg viewBox="0 0 24 24"><path d="M11 6.6A4.4 4.4 0 0 1 5.4 11 4.4 4.4 0 1 0 11 6.6Z"/><path d="M8.5 19.5h9a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 8.5 19.5Z"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24"><path d="M7 18.5h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.3 3.3 0 0 0 7 18.5Z"/></svg>',
+  fog: '<svg viewBox="0 0 24 24"><path d="M7 13.5h10.5a4 4 0 0 0 .4-8A6 6 0 0 0 6.4 7.1"/><path d="M4 17h16M6 20.5h12"/></svg>',
+  drizzle: '<svg viewBox="0 0 24 24"><path d="M7 15h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.3 3.3 0 0 0 7 15Z"/><path d="M9 18.5v.5M12.5 18.5v.5M16 18.5v.5"/></svg>',
+  rain: '<svg viewBox="0 0 24 24"><path d="M7 14h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.3 3.3 0 0 0 7 14Z"/><path d="m9 17-1 3M13 17l-1 3M17 17l-1 3"/></svg>',
+  snow: '<svg viewBox="0 0 24 24"><path d="M7 14h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.3 3.3 0 0 0 7 14Z"/><path d="M9 18h.01M12 20h.01M15 18h.01M12 17h.01"/></svg>',
+  storm: '<svg viewBox="0 0 24 24"><path d="M7 14h10.5a4 4 0 0 0 .4-8 6 6 0 0 0-11.5 1.6A3.3 3.3 0 0 0 7 14Z"/><path d="m12.5 14-2.5 4h3.5L11 22"/></svg>',
+  wind: '<svg viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3M3 12h8"/></svg>',
+  drop: '<svg viewBox="0 0 24 24"><path d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5Z"/></svg>',
+  pin: '<svg viewBox="0 0 24 24"><path d="M12 21s7-6.3 7-11.5a7 7 0 1 0-14 0C5 14.7 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.4"/></svg>',
+};
+function wxKind(code, day) {
+  if (code === 0 || code === 1) return day ? 'sun' : 'moon';
+  if (code === 2) return day ? 'part' : 'partn';
+  if (code === 3) return 'cloud';
+  if (code === 45 || code === 48) return 'fog';
+  if (code >= 51 && code <= 57) return 'drizzle';
+  if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) return 'rain';
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+  if (code >= 95) return 'storm';
+  return 'cloud';
+}
+const wx = { data: ls.get('wx', null), busy: false };
+async function wxPos(ask) {
+  if (state.gps && Date.now() - state.gps.t < 30 * 60000) return { lat: state.gps.lat, lng: state.gps.lng, own: true };
+  let granted = false;
+  try { granted = (await navigator.permissions?.query({ name: 'geolocation' }))?.state === 'granted'; } catch {}
+  if ((granted || ask) && navigator.geolocation) {
+    const p = await new Promise(r => navigator.geolocation.getCurrentPosition(x => r(x), () => r(null), { maximumAge: 15 * 60000, timeout: 8000, enableHighAccuracy: false }));
+    if (p) { state.gps = { lat: p.coords.latitude, lng: p.coords.longitude, t: Date.now() }; return { lat: state.gps.lat, lng: state.gps.lng, own: true }; }
+  }
+  return { lat: CENTER[0], lng: CENTER[1], own: false };
+}
+async function loadWeather(force, ask) {
+  if (wx.busy) return;
+  if (!force && wx.data && Date.now() - wx.data.at < 15 * 60000) { renderWeather(); return; }
+  wx.busy = true;
+  try {
+    const pos = await wxPos(ask);
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${pos.lat.toFixed(3)}&longitude=${pos.lng.toFixed(3)}&current=temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m&hourly=temperature_2m,weather_code,precipitation_probability,is_day&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=auto&forecast_days=2`;
+    const r = await fetch(u); if (!r.ok) throw new Error('wx ' + r.status);
+    const j = await r.json();
+    let place = pos.own ? '' : t('wxArea');
+    if (pos.own) { try { const g = await (await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&zoom=10&lat=${pos.lat}&lon=${pos.lng}`)).json(); place = g.address?.city || g.address?.town || g.address?.village || g.address?.county || ''; } catch {} }
+    const now = Date.now(), hrs = [];
+    (j.hourly?.time || []).forEach((tm, i) => { const ts = new Date(tm).getTime(); if (ts > now - 30 * 60000 && hrs.length < 6) hrs.push({ ts, t: j.hourly.temperature_2m[i], c: j.hourly.weather_code[i], p: j.hourly.precipitation_probability?.[i], d: j.hourly.is_day?.[i] }); });
+    wx.data = { at: now, own: pos.own, place, t: j.current.temperature_2m, f: j.current.apparent_temperature, c: j.current.weather_code, d: j.current.is_day, w: j.current.wind_speed_10m, h: j.current.relative_humidity_2m,
+      hi: j.daily.temperature_2m_max[0], lo: j.daily.temperature_2m_min[0], p: j.daily.precipitation_probability_max?.[0], hrs };
+    ls.set('wx', wx.data);
+  } catch (e) { console.warn('weather', e.message); }
+  wx.busy = false; renderWeather();
+}
+function renderWeather() {
+  const d = wx.data, b = $('#wx'); if (!b) return;
+  if (!d) { b.hidden = true; return; }
+  b.hidden = false;
+  $('#wxIc').innerHTML = WX_IC[wxKind(d.c, d.d)]; $('#wxIc').className = 'wx-ic wk-' + wxKind(d.c, d.d);
+  $('#wxT').textContent = Math.round(d.t) + '°';
+  $('#wxD').textContent = t('wx_' + wxKind(d.c, d.d));
+  b.setAttribute('aria-label', `${t('wxTitle')}: ${Math.round(d.t)}°F, ${t('wx_' + wxKind(d.c, d.d))}`);
+  b.classList.toggle('stale', Date.now() - d.at > 3 * 3600000);
+  if (!$('#wxPop').hidden) renderWxPop();
+}
+function renderWxPop() {
+  const d = wx.data, el = $('#wxPop'); if (!d) return;
+  const k = wxKind(d.c, d.d), loc = state.lang === 'es' ? 'es-US' : 'en-US';
+  el.innerHTML = `<div class="wxp-head"><span class="wxp-ic wk-${k}">${WX_IC[k]}</span><div><b class="wxp-t">${Math.round(d.t)}°</b><span>${t('wx_' + k)}</span></div><button type="button" class="wxp-x" id="wxX" aria-label="${t('cancel')}">${ICON.x}</button></div>
+    <div class="wxp-place">${WX_IC.pin}<span>${esc(d.place || '')}${d.own ? '' : ` · <button type="button" class="wxp-use" id="wxUse">${t('wxUseMine')}</button>`}</span></div>
+    <div class="wxp-grid"><div><span>${t('wxHiLo')}</span><b>${Math.round(d.hi)}° / ${Math.round(d.lo)}°</b></div><div><span>${t('wxFeels')}</span><b>${Math.round(d.f)}°</b></div>
+      <div><span>${WX_IC.drop}${t('wxRain')}</span><b>${d.p ?? 0}%</b></div><div><span>${WX_IC.wind}${t('wxWind')}</span><b>${Math.round(d.w)} mph</b></div></div>
+    <div class="wxp-hrs">${d.hrs.map((h, i) => `<div><span>${i === 0 ? t('wxNow') : new Date(h.ts).toLocaleTimeString(loc, { hour: 'numeric' })}</span><i class="wk-${wxKind(h.c, h.d)}">${WX_IC[wxKind(h.c, h.d)]}</i><b>${Math.round(h.t)}°</b>${h.p ? `<small>${h.p}%</small>` : '<small>&nbsp;</small>'}</div>`).join('')}</div>
+    <div class="wxp-foot">${t('wxUpdated', { w: ago(new Date(d.at).toISOString()) })} · Open-Meteo</div>`;
+  $('#wxX').onclick = () => { el.hidden = true; };
+  if ($('#wxUse')) $('#wxUse').onclick = () => loadWeather(true, true);
+}
+
+/* ---------- history paging: 90 days load at start, older chunks load when asked (Admin, QuickBooks) */
+const HIST_DAYS = 90;
+let histFrom = null, histBusy = false;
+async function loadHistory(untilISO) {   // load everything older than what we have, back to untilISO
+  if (!sb || !sbUser || !histFrom || histBusy || untilISO >= histFrom) return false;
+  histBusy = true; toast(t('histLoading'));
+  try {
+    const [v, m] = await Promise.all([
+      sb.from('ruta_visits').select('*').gte('created_at', untilISO).lt('created_at', histFrom).order('created_at', { ascending: true }).limit(20000),
+      sb.from('ruta_store_meta').select('*').or('store_id.like.order:%,store_id.like.chat:%').gte('updated_at', untilISO).lt('updated_at', histFrom).limit(30000),
+    ]);
+    if (v.error || m.error) throw v.error || m.error;
+    const have = new Set(state.visits.map(x => x.id));
+    state.visits = v.data.filter(x => !have.has(x.id)).concat(state.visits);
+    for (const r of m.data) if (!(r.store_id in state.meta)) state.meta[r.store_id] = r.data || {};
+    histFrom = untilISO; bump(); refresh();
+    toast(t('histLoaded', { n: v.data.length }));
+    return true;
+  } catch (e) { console.warn('history', e); toast(t('histFail')); return false; }
+  finally { histBusy = false; }
+}
+const histLabel = () => histFrom ? t('histSince', { d: new Date(histFrom).toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' }) }) : '';
+
+/* ---------- shelf photos: shrunk on the phone (max 960px, JPEG ~70 KB), stored in Supabase Storage bucket "ruta-photos".
+   Offline or upload error: kept on the phone and retried automatically. */
+const PHOTO_BUCKET = 'ruta-photos';
+let photoQ = ls.get('photoQ', []);
+const savePhotoQ = () => { try { localStorage.setItem(LS + 'photoQ', JSON.stringify(photoQ)); } catch { photoQ = photoQ.slice(-12); ls.set('photoQ', photoQ); } };
+function shrinkImage(file, max = 960, q = 0.62) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', q));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('image')); };
+    img.src = url;
+  });
+}
+const dataUrlBlob = d => { const [h, b] = d.split(','), bin = atob(b), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: (h.match(/:(.*?);/) || [])[1] || 'image/jpeg' }); };
+function photoUrl(path) {
+  const q = photoQ.find(x => x.path === path); if (q) return q.data;
+  const c = syncCfg(); return c ? `${c.url.replace(/\/$/, '')}/storage/v1/object/public/${PHOTO_BUCKET}/${path}` : '';
+}
+async function uploadPhoto(item) {
+  if (!sb || !sbUser || !navigator.onLine) return false;
+  try {
+    const r = await sb.storage.from(PHOTO_BUCKET).upload(item.path, dataUrlBlob(item.data), { contentType: 'image/jpeg', upsert: true, cacheControl: '31536000' });
+    if (r.error) { console.warn('photo upload', r.error.message); return false; }
+    return true;
+  } catch (e) { console.warn('photo upload', e); return false; }
+}
+async function flushPhotos() {
+  if (!photoQ.length || !sb || !sbUser || !navigator.onLine) return;
+  const rest = [];
+  for (const it of photoQ) if (!(await uploadPhoto(it))) rest.push(it);
+  const changed = rest.length !== photoQ.length; photoQ = rest; savePhotoQ();
+  if (changed && state.tab === 'admin') renderAdmin();
+}
+window.addEventListener('online', () => setTimeout(flushPhotos, 1500));
+setInterval(flushPhotos, 60000);
+const photosOf = v => { const p = actOf(v)?.photos; return p && ((p.before || []).length || (p.after || []).length) ? p : null; };
+function photoStrip(v, big) {
+  const p = photosOf(v); if (!p) return '';
+  const one = (side, arr) => arr.map((path, i) => `<button type="button" class="ph-th" data-photo="${esc(v.id)}" data-side="${side}" data-i="${i}"><img src="${esc(photoUrl(path))}" alt="${t('ph_' + side)}" loading="lazy" onerror="this.parentElement.classList.add('ph-err')"><span>${t('ph_' + side)}</span></button>`).join('');
+  return `<div class="ph-strip${big ? ' big' : ''}">${one('before', p.before || [])}${one('after', p.after || [])}</div>`;
+}
+function photoViewer(vid, side, i) {
+  const v = state.visits.find(x => x.id === vid); if (!v) return;
+  const p = photosOf(v), s = BYID[v.store_id]; if (!p) return;
+  const all = [].concat((p.before || []).map(x => ['before', x]), (p.after || []).map(x => ['after', x]));
+  let k = Math.min(all.length - 1, side === 'after' ? (p.before || []).length + +i : +i);
+  const box = document.createElement('div'); box.className = 'ph-view'; box.setAttribute('role', 'dialog');
+  const draw = () => { const [sd, path] = all[k];
+    box.innerHTML = `<div class="phv-top"><div><b>${esc(s?.n || '')}</b><span>${t('ph_' + sd)} · ${nameHtml(v.rep_name, false, v.rep_id)} · ${ago(v.created_at)}</span></div><button type="button" class="phv-x" aria-label="${t('cancel')}">${ICON.x}</button></div>
+      <img src="${esc(photoUrl(path))}" alt="${t('ph_' + sd)}">
+      ${all.length > 1 ? `<div class="phv-nav">${all.map(([s2], j) => `<button type="button" class="${j === k ? 'on' : ''}" data-k="${j}">${t('ph_' + s2)}</button>`).join('')}</div>` : ''}`; };
+  draw(); document.body.appendChild(box);
+  box.onclick = e => { const b = e.target.closest('[data-k]'); if (b) { k = +b.dataset.k; draw(); return; } if (e.target.closest('.phv-x') || e.target === box) box.remove(); };
+}
+function renderPhotos(V) {
+  const el = $('#photoCard'); if (!el) return;
+  const rows = V.filter(v => photosOf(v)).slice(0, 40);
+  el.innerHTML = `<div class="card-h"><h2>${ICON.cam}<span>${t('phTitle')}</span></h2><span class="badge">${rows.length}</span></div>
+    <p class="hint" style="margin-top:-4px">${t('phLede')}</p>
+    ${rows.length ? `<div class="ph-grid">${rows.map(v => { const s = BYID[v.store_id]; return `<div class="ph-card"><div class="ph-card-h" data-open="${s.id}"><b>${esc(s.n)}</b><span class="muted">${esc(s.c)} · ${nameHtml(v.rep_name, false, v.rep_id)} · ${ago(v.created_at)}</span></div>${photoStrip(v, true)}</div>`; }).join('')}</div>` : `<div class="empty-st">${t('phEmpty')}</div>`}
+    ${photoQ.length ? `<p class="hint">${t('phPending', { n: photoQ.length })}</p>` : ''}`;
+}
+
+/* ---------- GPS-verified check-ins: the phone's location is checked when a visit is saved.
+   Within GPS_RADIUS_M of the store pin = verified. Otherwise the visit is saved but doesn't count as covered until a boss approves it. */
+const GPS_RADIUS_M = 250;
+const gpsOf = v => state.meta['order:' + v.id]?.gps || null;
+const gpsCounts = v => { const m = state.meta['order:' + v.id]; if (!m || m.deleted || !m.gps) return true; return !!(m.gps.ok || m.gpsOk); };
+const gpsPending = () => state.visits.filter(v => BYID[v.store_id] && gpsOf(v) && !gpsOf(v).ok && !state.meta['order:' + v.id].gpsOk && !state.meta['order:' + v.id].gpsNo && !state.meta['order:' + v.id].deleted).sort((a, b) => b.created_at.localeCompare(a.created_at));
+const fmtDist = m => m == null ? '—' : m < 1000 ? Math.round(m) + ' m' : (m / 1609.34).toFixed(m < 16093 ? 1 : 0) + ' mi';
+function gpsNow() {
+  return new Promise(res => {
+    if (!navigator.geolocation) return res({ err: 'nogps' });
+    navigator.geolocation.getCurrentPosition(p => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 999) }),
+      e => res({ err: e && e.code === 1 ? 'denied' : 'nogps' }), { enableHighAccuracy: true, timeout: 12000, maximumAge: 10000 });
+  });
+}
+async function verifyAt(id) {
+  const p = await gpsNow();
+  if (p.err) return { ok: false, why: p.err, at: new Date().toISOString() };
+  state.gps = { lat: p.lat, lng: p.lng, t: Date.now() };
+  const r = v => Math.round(v * 1e4) / 1e4, base = { lat: r(p.lat), lng: r(p.lng), acc: p.acc, at: new Date().toISOString() };
+  const c = ll(id);
+  if (!c) {   // store has no pin yet: a precise phone fix teaches the map where it is
+    if (p.acc <= 80) { await api.saveGeo(id, { lat: p.lat, lng: p.lng, q: 'manual', src: 'visit-gps' }); return Object.assign(base, { ok: true, why: 'learned', dist: 0 }); }
+    return Object.assign(base, { ok: false, why: 'nopin' });
+  }
+  const dist = Math.round(hav(c, [p.lat, p.lng]) * 1609.34);
+  return Object.assign(base, { dist, ok: dist <= GPS_RADIUS_M + Math.min(p.acc, 150), why: dist <= GPS_RADIUS_M + Math.min(p.acc, 150) ? 'near' : 'far' });
+}
+function gpsBadge(v) {
+  const g = gpsOf(v); if (!g) return '';
+  const m = state.meta['order:' + v.id] || {};
+  if (g.ok) return `<span class="gps-b ok" title="${t('gpsOkT')}">${ICON.pin}${g.why === 'learned' ? t('gpsLearned') : t('gpsOk')}</span>`;
+  if (m.gpsOk) return `<span class="gps-b ok">${ICON.pin}${t('gpsApproved', { r: esc(m.gpsOk.by || '') })}</span>`;
+  return `<span class="gps-b bad">${ICON.pin}${t('gpsNo_' + g.why, { d: fmtDist(g.dist) })}</span>`;
+}
+async function gpsDecide(vid, kind) {
+  const v = state.visits.find(x => x.id === vid); if (!v || !canAdmin()) return;
+  const me = { by: myName(), id: state.user.id, at: new Date().toISOString() }, g = gpsOf(v) || {};
+  if (kind === 'ok') await api.saveMeta('order:' + vid, { gpsOk: me });
+  if (kind === 'no') await api.saveMeta('order:' + vid, { gpsNo: me });
+  if (kind === 'pin' && g.lat != null) { await api.saveGeo(v.store_id, { lat: g.lat, lng: g.lng, q: 'manual', src: 'admin-from-visit' }); await api.saveMeta('order:' + vid, { gpsOk: Object.assign(me, { pin: true }) }); }
+  await postChat(t('gpsChat_' + kind, { d: v.rep_name || '—', s: BYID[v.store_id]?.n || '' }), { mk: true, mkStore: v.store_id });
+  bump(); refresh(); renderAdmin(); toast(t('saved'));
+}
+function renderGps() {
+  const el = $('#gpsCard'); if (!el) return;
+  const list = gpsPending(); el.hidden = !list.length;
+  if (!list.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="card-h"><h2>${ICON.pin}<span>${t('gpsTitle')}</span><span class="badge winback">${list.length}</span></h2></div>
+    <p class="hint" style="margin-top:-4px">${t('gpsLede', { r: GPS_RADIUS_M })}</p>
+    ${list.slice(0, 30).map(v => { const g = gpsOf(v), s = BYID[v.store_id]; return `<div class="mk-row gps-row">
+      <div class="fb-store" data-open="${s.id}"><b>${esc(s.n)}</b><span class="muted">${esc(fullAddr(s))}</span></div>
+      <div class="fb-by"><span class="fb-lbl">${t('fbBy')}</span> ${nameHtml(v.rep_name, true, v.rep_id)} · <span class="kbadge k-${kindOf(v)}">${esc(outcomeLabel(v))}</span> · ${ago(v.created_at)}</div>
+      <div>${gpsBadge(v)}${g.acc ? ` <span class="muted" style="font-size:12px">± ${fmtDist(g.acc)}</span>` : ''}</div>
+      ${g.lat != null ? `<a class="muted gps-map" href="https://www.google.com/maps/dir/?api=1&origin=${g.lat},${g.lng}&destination=${encodeURIComponent(fullAddr(s))}" target="_blank" rel="noopener">${ICON.nav}${t('gpsSeeMap')}</a>` : ''}
+      <div class="btn-row"><button type="button" class="btn sm ok" data-gps="ok" data-v="${v.id}">${ICON.check}${t('gpsApprove')}</button>${g.lat != null ? `<button type="button" class="btn sm" data-gps="pin" data-v="${v.id}">${ICON.pin}${t('gpsFixPin')}</button>` : ''}<button type="button" class="btn sm ghost" data-gps="no" data-v="${v.id}">${t('gpsReject')}</button></div></div>`; }).join('')}`;
+}
+
+/* ---------- push notifications on this device (Web Push). Subscriptions are saved as meta rows push:<user>:<device>;
+   the Supabase Edge Function "notify" reads them and sends alerts when the app is closed. */
+const pushKey = () => (window.RUTA_CONFIG || {}).vapidPublicKey || '';
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && !!pushKey();
+function b64urlToU8(b) { const p = '='.repeat((4 - b.length % 4) % 4), s2 = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s2, c => c.charCodeAt(0)); }
+const deviceId = () => { let d = ls.get('deviceId', ''); if (!d) { d = uid().slice(0, 8); ls.set('deviceId', d); } return d; };
+const swReady = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, rej) => setTimeout(() => rej(new Error('sw')), 4000))]);
+async function pushState() {
+  if (!pushSupported()) return isIOS() && !isStandalone() ? 'ioshome' : 'unsupported';
+  if (Notification.permission === 'denied') return 'blocked';
+  try { const reg = await swReady(); const sub = await reg.pushManager.getSubscription(); return sub ? 'on' : 'off'; } catch { return 'unsupported'; }
+}
+async function pushEnable() {
+  if (!sbUser) { toast(t('pushSignIn')); return; }
+  try {
+    const perm = await Notification.requestPermission(); if (perm !== 'granted') { toast(t('pushDenied')); renderPushUi(); return; }
+    const reg = await swReady();
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64urlToU8(pushKey()) });
+    await api.saveMeta('push:' + state.user.id + ':' + deviceId(), { push: true, sub: sub.toJSON(), id: state.user.id, name: myName(), email: (sbUser.email || '').toLowerCase(), role: myRole(), lang: state.lang, ua: navigator.userAgent.slice(0, 120), at: new Date().toISOString() });
+    toast(t('pushOn')); renderPushUi();
+  } catch (e) { console.warn('push', e); toast(t('pushFail')); renderPushUi(); }
+}
+async function pushDisable() {
+  try { const reg = await swReady(); const sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch {}
+  await api.saveMeta('push:' + state.user.id + ':' + deviceId(), { push: false, deleted: true, sub: null });
+  toast(t('pushOff')); renderPushUi();
+}
+async function pushTest() {
+  try { const reg = await swReady(); await reg.showNotification(t('pushTestT'), { body: t('pushTestB'), icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: 'ruta-test' }); } catch { toast(t('pushFail')); }
+}
+async function renderPushUi() {
+  const el = $('#pushBox'); if (!el) return;
+  const st = await pushState();
+  el.innerHTML = `<div class="push-h">${ICON.bell}<b>${t('pushT')}</b><span class="badge ${st === 'on' ? 'ok' : ''}">${t('push_' + st)}</span></div>
+    <p class="hint" style="margin:6px 0 8px">${st === 'ioshome' ? t('pushIos') : st === 'blocked' ? t('pushBlockedH') : st === 'unsupported' ? t('pushUnsup') : t('pushH')}</p>
+    ${st === 'off' ? `<button type="button" class="btn sm primary" id="pushOnBtn">${ICON.bell}${t('pushEnable')}</button>` : st === 'on' ? `<div class="btn-row"><button type="button" class="btn sm" id="pushTestBtn">${t('pushTest')}</button><button type="button" class="btn sm ghost" id="pushOffBtn">${t('pushDisable')}</button></div>` : ''}`;
+  $('#pushOnBtn')?.addEventListener('click', pushEnable); $('#pushOffBtn')?.addEventListener('click', pushDisable); $('#pushTestBtn')?.addEventListener('click', pushTest);
 }
 
 /* ---------- team roles: bosses/admins and dev get a shine on their name; employees stay plain white ---------- */
@@ -2262,9 +2581,11 @@ function renderTeam() {
   $('#prefsCard').innerHTML = `<div class="card-h"><h2>${t('prefs')}</h2></div>
     <label class="fld">${t('coverWindow')}<select id="cycleSel">${[7, 15, 21, 30].map(n => `<option value="${n}"${n === cyc ? ' selected' : ''}>${t('days', { n })}</option>`).join('')}</select></label>
     <p class="hint">${t('cycleHint', { d: cyc })}</p>
+    <div class="push-box" id="pushBox"></div>
     <label class="chk" style="margin-bottom:8px"><input type="checkbox" id="soundOn"${SFX.on() ? ' checked' : ''}> <span>${t('soundOn')}</span></label>
     <div class="btn-row" style="margin-bottom:6px"><button type="button" class="btn sm" data-sfx="complete">${t('sfxComplete')}</button><button type="button" class="btn sm" data-sfx="chat">${t('sfxChat')}</button><button type="button" class="btn sm" data-sfx="chat-boss">Jesse</button><button type="button" class="btn sm" data-sfx="chat-bossb">Genesis</button><button type="button" class="btn sm" data-sfx="chat-dev">Juan</button></div>
     <div class="qsec"><h3>${t('offlineMap')}</h3><p class="hint" id="offlineTxt" style="margin:0">…</p></div>`;
+  renderPushUi();
   offlineMapStatus().then(st => { const el = $('#offlineTxt'); if (el) el.textContent = st.k === 'saved' ? t('offSaved', { mb: st.mb ?? '' }) : st.k === 'saving' ? t('offSaving') : t('offNone'); });
   // add store
   const cities = [...new Set(STORES.map(s => s.c))].sort();
@@ -2314,7 +2635,8 @@ function openStore(id) {
   const oc = { order: t('oOrder'), noorder: t('oNoOrder'), followup: t('oFollow'), closed: t('oClosed') };
   const locQ = { exact: t('locExact'), street: t('locStreet'), manual: t('locManual'), failed: t('locNone') }[g?.q] || t('locNone');
   $('#sheetBody').innerHTML = `
-    ${isBig(s) ? `<div class="sd-logo">${logoImg(chainOf(s).name)}</div>` : ''}
+    <div class="sd-top">${isBig(s) ? `<div class="sd-logo">${logoImg(chainOf(s).name)}</div>` : '<span></span>'}
+      <button type="button" class="sheet-log${ci.covered ? ' done' : ''}" data-act="visit" data-id="${id}"><span class="sl-ic">${ICON.check}</span><span class="sl-tx"><b>${t('logVisitBtn')}</b><small>${ci.covered ? t('slDone') : t('slSub')}</small></span></button></div>
     <div class="sd-h"><h2 id="sheetTitle">${esc(s.n)}</h2></div>
     <div class="sd-badges">${isBig(s) ? `<span class="badge chain">${ICON.store}${esc(chainOf(s).name)}</span>` : chainOf(s).name ? `<span class="badge">${esc(chainOf(s).name)}</span>` : ''}${tierBadge(s)}<span class="badge ${s.st === 'winback' ? 'winback' : ''}">${t(s.st)}</span>${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : rk ? `<span class="badge">${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">${ICON.check}${t('confirmed')} · ${t('nextCheck', { d: fmtDate(ci.next) })}</span>` : ci.due ? `<span class="badge winback">${t('followDue')}</span>` : ''}${s.f.map(f => `<span class="badge flag">${t('flag_' + f)}</span>`).join('')}</div>
     ${ci.covered ? `<button type="button" class="btn sm undo-btn" data-act="unconfirm" data-id="${id}">${ICON.undo}${t('undoConfirm')}</button>` : ''}
@@ -2331,7 +2653,7 @@ function openStore(id) {
       ${meta.ctAt ? `<div class="muted" style="margin:-2px 0 10px">${t('ctUpdated')} ${nameHtml(meta.ctBy || '—', true, meta.ctById)} · ${ago(meta.ctAt)}</div>` : ''}
       <button class="btn sm" type="submit">${t('save')}</button></form></div>
     ${s.p.length ? `<div class="sd-sec"><h3>${t('product')}</h3><table class="ptable"><thead><tr><th>${t('product')}</th><th>${t('storeRecent')}</th><th>2026</th></tr></thead><tbody>${[...s.p].sort((a, b) => b[2] - a[2]).map(([p, r, y]) => `<tr><td>${esc(p)}</td><td class="r${r < 0 ? ' neg' : ''}">${fmtC(r)}</td><td class="r${y < 0 ? ' neg' : ''}">${fmtC(y)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <div class="sd-sec"><h3>${t('history')}</h3><div class="hist">${hist.length ? hist.slice(0, 20).map(v => `<div><b>${esc(outcomeLabel(v))}</b>${v.cases ? ' · ' + fmtC(v.cases) : ''} · ${nameHtml(v.rep_name, false, v.rep_id)} · ${new Date(v.created_at).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${actDetail(v) ? `<div class="muted">${actDetail(v)}</div>` : ''}${(() => { const mk = state.meta['order:' + v.id]?.mistake; if (mk?.status === 'pending') return `<div class="mk-flag">${ICON.undo}${t('mkPendingYou')}</div>`; if (mk?.status === 'kept') return `<div class="mk-flag kept">${t('mkKeptNote', { r: esc(mk.doneBy || '') })}</div>`; if (canAdmin()) return `<button type="button" class="mk-link" data-rm="${v.id}">${ICON.trash}${t('rmShort')}</button>`; if (v.rep_id === state.user.id && Date.now() - new Date(v.created_at).getTime() < 7 * DAY) return `<button type="button" class="mk-link" data-mk="${v.id}">${ICON.undo}${t('mkLink')}</button>`; return ''; })()}${(actOf(v)?.fbSteps || []).map(st => `<div class="fb-hist">${ICON.check}${t('fbStep_' + st.k)} · ${esc(st.by)} · ${ago(st.at)}</div>`).join('')}${noteText(v) ? `<div class="muted">${esc(noteText(v))}</div>` : ''}</div>`).join('') : `<div class="muted">${t('never')}</div>`}</div></div>
+    <div class="sd-sec"><h3>${t('history')}</h3><div class="hist">${hist.length ? hist.slice(0, 20).map(v => `<div><b>${esc(outcomeLabel(v))}</b>${v.cases ? ' · ' + fmtC(v.cases) : ''} · ${nameHtml(v.rep_name, false, v.rep_id)} · ${new Date(v.created_at).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${gpsBadge(v) ? `<div>${gpsBadge(v)}</div>` : ''}${actDetail(v) ? `<div class="muted">${actDetail(v)}</div>` : ''}${photoStrip(v)}${(() => { const mk = state.meta['order:' + v.id]?.mistake; if (mk?.status === 'pending') return `<div class="mk-flag">${ICON.undo}${t('mkPendingYou')}</div>`; if (mk?.status === 'kept') return `<div class="mk-flag kept">${t('mkKeptNote', { r: esc(mk.doneBy || '') })}</div>`; if (canAdmin()) return `<button type="button" class="mk-link" data-rm="${v.id}">${ICON.trash}${t('rmShort')}</button>`; if (v.rep_id === state.user.id && Date.now() - new Date(v.created_at).getTime() < 7 * DAY) return `<button type="button" class="mk-link" data-mk="${v.id}">${ICON.undo}${t('mkLink')}</button>`; return ''; })()}${(actOf(v)?.fbSteps || []).map(st => `<div class="fb-hist">${ICON.check}${t('fbStep_' + st.k)} · ${esc(st.by)} · ${ago(st.at)}</div>`).join('')}${noteText(v) ? `<div class="muted">${esc(noteText(v))}</div>` : ''}</div>`).join('') : `<div class="muted">${t('never')}</div>`}</div></div>
     <div class="sd-sec"><h3>${t('mapPin')}</h3><div class="btn-row"><button class="btn sm" type="button" data-act="place" data-id="${id}">${t('placePin')}</button>${ll(id) ? `<button class="btn sm" type="button" data-act="drag" data-id="${id}">${t('movePin')}</button>` : ''}</div></div>
     <div class="sticky-acts"><button class="btn" type="button" data-act="${inR ? 'unroute' : 'route'}" data-id="${id}">${inR ? ICON.check + t('inRoute') : '+ ' + t('addToRoute')}</button><button class="btn warn" type="button" data-act="unsure" data-id="${id}">${ICON.eye}${t('kUnsureShort')}</button><button class="btn ok" type="button" data-act="visit" data-id="${id}">${ICON.check}${t('markVisited')}</button></div>`;
   $('#sheet').hidden = false; $('#scrim').hidden = false;
@@ -2403,16 +2725,20 @@ function visitModal(id, start) {
       <p class="hint" style="margin:6px 0 8px">${t('exH')}</p>
       <div class="mini-seg exp-unit"><button type="button" data-eu="case" class="on">${t('exCases')}</button><button type="button" data-eu="item">${t('exItems')}</button></div>
       ${box('boxExp', t('exCount'))}</details>
+    <div class="ph-box" id="phBox"><div class="fb-h"><b>${ICON.cam}${t('phT')}</b><span class="muted">${t('phOpt')}</span></div>
+      <div class="ph-sides">${['before', 'after'].map(sd => `<div class="ph-side" data-side="${sd}"><span class="ph-lbl">${t('ph_' + sd)}</span><div class="ph-list"></div><label class="ph-add">${ICON.cam}<span>${t('phAdd')}</span><input type="file" accept="image/*" capture="environment" data-phside="${sd}" hidden></label></div>`).join('')}</div></div>
     <div class="fb-box" id="fbBox"><div class="fb-h"><b>${t('fbT')}</b><span class="muted" id="fbLbl">${t('fbPick')}</span></div>
       <div class="stars" role="radiogroup" aria-label="${t('fbT')}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="star" data-star="${n}" role="radio" aria-checked="false" aria-label="${n}">${ICON.star}</button>`).join('')}</div>
       <textarea id="fbText" maxlength="500" placeholder="${t('fbPh')}"></textarea></div>
     <label class="fld"><span id="noteLbl">${t('visitNote')}</span><textarea id="vNote" maxlength="500"></textarea></label>
     <p class="hint" id="vHint"></p>
+    <p class="gps-hint">${ICON.pin}<span>${t('gpsHint')}</span></p>
     <div class="btn-row"><button type="button" class="btn ghost" id="vCancel">${t('cancel')}</button><button type="button" class="btn ok" id="vSave" style="flex:1">${ICON.check}${t('logVisit')}</button></div>`;
   $('#modal').hidden = false;
-  const MC = $('#modalCard');
+  const MC = $('#modalCard'); MC.onchange = null;
   const qtyOf = bid => { const o = {}; $$('#' + bid + ' .sku').forEach(el => { const n = Math.max(0, Math.round(+el.querySelector('input').value || 0)); if (n) o[el.dataset.sku] = n; }); return o; };
-  let expUnit = 'case', stars = 0;
+  let expUnit = 'case', stars = 0; const shots = { before: [], after: [] };
+  const drawShots = () => ['before', 'after'].forEach(sd => { const box = $(`#phBox .ph-side[data-side="${sd}"]`); box.querySelector('.ph-list').innerHTML = shots[sd].map((d, i) => `<span class="ph-mini"><img src="${d}" alt=""><button type="button" data-phdel="${sd}" data-i="${i}" aria-label="${t('delete')}">${ICON.x}</button></span>`).join(''); box.querySelector('.ph-add').hidden = shots[sd].length >= 2; });
   const upd = () => ['boxSale', 'boxOut2', 'boxOut', 'boxIn', 'boxExp'].forEach(bid => {
     let cases = 0, amt = 0, priced = true;
     $$('#' + bid + ' .sku').forEach(el => { const n = Math.max(0, Math.round(+el.querySelector('input').value || 0)); cases += n; const pr = priceOf(el.dataset.sku); if (n && pr == null) priced = false; amt += n * (pr || 0); el.classList.toggle('has', n > 0); });
@@ -2423,17 +2749,24 @@ function visitModal(id, start) {
     const b2 = e.target.closest('.st-m,.st-p');
     if (b2) { const inp = b2.parentElement.querySelector('input'); inp.value = Math.max(0, (+inp.value || 0) + (b2.classList.contains('st-p') ? 1 : -1)) || ''; upd(); return; }
     const c = e.target.closest('[data-int],[data-why]'); if (c) { c.classList.toggle('on'); return; }
+    const pd = e.target.closest('[data-phdel]'); if (pd) { shots[pd.dataset.phdel].splice(+pd.dataset.i, 1); drawShots(); return; }
     const sr = e.target.closest('[data-star]'); if (sr) { stars = +sr.dataset.star; $$('#modalCard [data-star]').forEach(x => { const on = +x.dataset.star <= stars; x.classList.toggle('on', on); x.setAttribute('aria-checked', +x.dataset.star === stars); }); $('#fbBox').className = 'fb-box ' + (stars <= 3 ? 'low' : 'high'); $('#fbLbl').textContent = t('fbS' + stars); $('#fbText').placeholder = stars <= 3 ? t('fbPhLow') : t('fbPh'); return; }
     const eu = e.target.closest('[data-eu]'); if (eu) { expUnit = eu.dataset.eu; $$('#modalCard [data-eu]').forEach(x => x.classList.toggle('on', x === eu)); upd(); return; }
     const st = e.target.closest('[data-stock]'); if (st) { $$('#modalCard [data-stock]').forEach(x => x.classList.toggle('on', x === st)); return; }
     const o = e.target.closest('[data-o]'); if (o) setKind(o.dataset.o);
   };
   MC.oninput = upd;
+  MC.onchange = async e => {
+    const f = e.target.closest('[data-phside]'); if (!f || !f.files[0]) return;
+    const sd = f.dataset.phside, file = f.files[0]; f.value = '';
+    try { shots[sd].push(await shrinkImage(file)); drawShots(); } catch { toast(t('phFail')); }
+  };
   function setKind(k) {
     pick = k;
     $$('#modalCard [data-o]').forEach(x => x.classList.toggle('on', x.dataset.o === k));
     $$('#modalCard [data-for]').forEach(x => { x.hidden = x.dataset.for !== k; });
     $('#expWrap').hidden = ['lead', 'unsure', 'closed'].includes(k);
+    $('#phBox').hidden = k === 'closed';
     $('#noteLbl').textContent = k === 'unsure' ? t('wUnsureNote') : k === 'lead' ? t('wLeadNote') : t('visitNote');
     $('#vHint').textContent = k === 'unsure' ? t('wUnsureHint') : COVER_OUTCOMES.has(KINDS[k]) ? t('confirmHint', { d: cycleDays() }) : '';
     $('#vSave').className = 'btn ' + (k === 'unsure' ? 'warn' : 'ok'); $('#vSave').innerHTML = (k === 'unsure' ? ICON.eye + t('wSendBoss') : ICON.check + t('logVisit'));
@@ -2462,9 +2795,17 @@ function visitModal(id, start) {
     if (pick === 'sale' && !total && !warn(t('noLinesWarn'))) return;
     if (pick === 'swap' && !Object.keys(rec.swapIn).length && !Object.keys(rec.swapOut).length && !warn(t('wSwapWarn'))) return;
     if (pick === 'unsure' && !rec.reasons.length && !note && !warn(t('wUnsureWarn'))) return;
-    $('#vSave').disabled = true;
+    $('#vSave').disabled = true; const saveHtml = $('#vSave').innerHTML; $('#vSave').innerHTML = ICON.pin + t('gpsChecking');
+    rec.gps = await verifyAt(id);
+    $('#vSave').innerHTML = saveHtml;
     const v = await api.addVisit(id, KINDS[pick], pick === 'sale' ? (total || null) : null, ((KIND_TAG[pick] || '') + ' ' + note).trim());
-    await api.saveMeta('order:' + v.id, Object.assign(rec, { order: pick === 'sale' && total > 0, visit: v.id, store: id, at: v.created_at, rep: v.rep_name, rep_id: v.rep_id }));
+    if (pick !== 'closed' && (shots.before.length || shots.after.length)) {
+      const d = new Date(), dir = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${id}`;
+      rec.photos = { before: [], after: [] };
+      for (const sd of ['before', 'after']) shots[sd].forEach((data, i) => { const path = `${dir}/${v.id}-${sd}-${i + 1}.jpg`; rec.photos[sd].push(path); photoQ.push({ path, data, vid: v.id }); });
+      savePhotoQ(); setTimeout(flushPhotos, 300);
+    }
+    await api.saveMeta('order:' + v.id, Object.assign(rec, { sn: s.n, sc: s.c, order: pick === 'sale' && total > 0, visit: v.id, store: id, at: v.created_at, rep: v.rep_name, rep_id: v.rep_id }));
     // keep the contacts directory in step with leads and not-sure visits
     if ((pick === 'lead' || pick === 'unsure') && (rec.contact.name || rec.contact.phone)) {
       const mm = state.meta[id] || {}, stamp = new Date().toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric' });
@@ -2475,9 +2816,10 @@ function visitModal(id, start) {
     $('#modal').hidden = true;
     refresh();
     if (state.sel === id) openStore(id);
-    const covers = COVER_OUTCOMES.has(KINDS[pick]);
+    const covers = COVER_OUTCOMES.has(KINDS[pick]) && rec.gps.ok;
     if (covers) { SFX.play('complete'); celebrate(); } else if (pick === 'unsure') SFX.play('team-complete');
-    toast(pick === 'unsure' ? t('wUnsureSaved') : covers ? t('visitSaved') : t('attemptSaved'), { label: t('undo'), fn: async () => { await api.saveSetting('removedLog', (state.settings.removedLog || []).concat([{ at: new Date().toISOString(), by: myName(), id: state.user.id, reason: t('rmUndoReason'), visit: v, act: state.meta['order:' + v.id] || null, self: true }]).slice(-200)); await api.delVisit(v); if (state.meta['order:' + v.id]) await api.saveMeta('order:' + v.id, { deleted: true }); refresh(); if (state.sel === id) openStore(id); toast(t('undone')); } });
+    if (!rec.gps.ok) setTimeout(() => toast(t('gpsSavedNo_' + rec.gps.why, { d: fmtDist(rec.gps.dist) })), 2600);
+    toast(pick === 'unsure' ? t('wUnsureSaved') : covers ? t('visitSaved') : COVER_OUTCOMES.has(KINDS[pick]) ? t('gpsPendingT') : t('attemptSaved'), { label: t('undo'), fn: async () => { await api.saveSetting('removedLog', (state.settings.removedLog || []).concat([{ at: new Date().toISOString(), by: myName(), id: state.user.id, reason: t('rmUndoReason'), visit: v, act: state.meta['order:' + v.id] || null, self: true }]).slice(-200)); await api.delVisit(v); if (state.meta['order:' + v.id]) await api.saveMeta('order:' + v.id, { deleted: true }); refresh(); if (state.sel === id) openStore(id); toast(t('undone')); } });
   };
 }
 /* ---------- "not sure" queue: store owner undecided, a boss looks into it */
@@ -2623,6 +2965,10 @@ function enhanceScroller(el) {
 
 /* ---------- events ---------- */
 function bind() {
+  $('#wx').addEventListener('click', () => { const p = $('#wxPop'); p.hidden = !p.hidden; if (!p.hidden) { renderWxPop(); if (Date.now() - (wx.data?.at || 0) > 15 * 60000) loadWeather(true); } });
+  document.addEventListener('click', e => { const p = $('#wxPop'); if (!p.hidden && !e.target.closest('#wxPop,#wx')) p.hidden = true; });
+  renderWeather(); loadWeather(); setInterval(() => { if (!document.hidden) loadWeather(); }, 15 * 60000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadWeather(); });
   // keep the app UI from zooming on phones; pinch-zoom still works inside the maps
   document.addEventListener('gesturestart', e => { if (!e.target.closest?.('.leaflet-container')) e.preventDefault(); });
   document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !e.target.closest?.('.leaflet-container')) e.preventDefault(); }, { passive: false });
@@ -2632,8 +2978,9 @@ function bind() {
     const tgt = e.target;
     const tab = tgt.closest('[data-tab]'); if (tab) { closeSheet(); go(tab.dataset.tab); return; }
     const g2 = tgt.closest('[data-go]'); if (g2) { go(g2.dataset.go); return; }
-    const lang = tgt.closest('[data-lang]'); if (lang) { state.lang = lang.dataset.lang; ls.set('lang', state.lang); applyI18n(); if (state.base === 'offline') setTiles('offline'); renderOfflineUi(); renderFilters(); refresh(); go(state.tab); if (state.sel) openStore(state.sel); return; }
+    const lang = tgt.closest('[data-lang]'); if (lang) { state.lang = lang.dataset.lang; ls.set('lang', state.lang); applyI18n(); if (state.base === 'offline') setTiles('offline'); renderOfflineUi(); renderFilters(); refresh(); go(state.tab); renderWeather(); if (state.sel) openStore(state.sel); return; }
     const rt = tgt.closest('[data-route]'); if (rt) { e.stopPropagation(); const id = rt.dataset.route; action(state.route.ids.includes(id) ? 'unroute' : 'route', id); return; }
+    const ph = tgt.closest('[data-photo]'); if (ph) { e.stopPropagation(); photoViewer(ph.dataset.photo, ph.dataset.side, ph.dataset.i); return; }
     const act = tgt.closest('[data-act]'); if (act && !act.closest('.leaflet-popup')) { action(act.dataset.act, act.dataset.id); return; }
     const mm = tgt.closest('[data-mini]'); if (mm) { ls.set('miniMode', mm.dataset.mini); $$('[data-mini]').forEach(b => b.classList.toggle('on', b === mm)); if (state.sel) miniMap('sheetMini', state.sel); if (lastRoute?.order[0]) miniMap('nbsMini', lastRoute.order[0], { static: true, zoom: 17 }); return; }
     const cp = tgt.closest('[data-copy]'); if (cp) { copyText(cp.dataset.copy); return; }
@@ -2641,7 +2988,11 @@ function bind() {
     const chm = tgt.closest('[data-chain-map]'); if (chm) { state.filters.type = 'chain:' + chm.dataset.chainMap; state.filters.region = ''; go('map'); renderFilters(); renderList(); fitStores(filtered().map(x => x.id)); return; }
     const chr = tgt.closest('[data-chain-route]'); if (chr) { const ids = VIEW().filter(x => chainOf(x).name === chr.dataset.chainRoute && !coverInfo(x.id).covered).map(x => x.id); addToRoute(ids); toast('+ ' + ids.length); go('route'); return; }
     const chc = tgt.closest('[data-chain]'); if (chc) { state.chainSel = state.chainSel === chc.dataset.chain ? '' : chc.dataset.chain; renderChains(); if (state.chainSel) setTimeout(() => $('#chainDetail').scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return; }
-    const ap = tgt.closest('[data-admper]'); if (ap) { wkState.per = ap.dataset.admper; renderAdmin(); return; }
+    const ap = tgt.closest('[data-admper]'); if (ap) { wkState.per = ap.dataset.admper; renderAdmin(); if (ap.dataset.admper === 'all') loadHistory('2020-01-01T00:00:00Z').then(ok => ok && renderAdmin()); return; }
+    const hb = tgt.closest('[data-hist]'); if (hb) { const d = new Date(new Date(histFrom).getTime() - +hb.dataset.hist * DAY).toISOString(); loadHistory(d).then(ok => ok && renderAdmin()); return; }
+    const lur = tgt.closest('[data-lurm]'); if (lur) { removeUserModal(lur.dataset.lurm, lur.dataset.luname); return; }
+    const lus = tgt.closest('[data-lurestore]'); if (lus) { restoreUser(lus.dataset.lurestore); return; }
+    const gpb = tgt.closest('[data-gps]'); if (gpb) { gpsDecide(gpb.dataset.v, gpb.dataset.gps); return; }
     const rmb = tgt.closest('[data-rm]'); if (rmb) { removeEntryModal(rmb.dataset.rm); return; }
     const kpb = tgt.closest('[data-keep]'); if (kpb) { keepEntry(kpb.dataset.keep); return; }
     const mkb = tgt.closest('[data-mk]'); if (mkb) { reportMistake(mkb.dataset.mk); return; }
@@ -2738,7 +3089,7 @@ function bind() {
   document.addEventListener('change', e => {
     if (e.target.dataset && e.target.dataset.pack != null) { const pk = Object.assign({}, state.settings.packs || {}); const n = Math.round(+e.target.value); if (n > 0) pk[e.target.dataset.pack] = n; else delete pk[e.target.dataset.pack]; api.saveSetting('packs', pk).then(() => { bump(); toast(t('saved')); }); return; }
     if (e.target.id === 'soundOn') { ls.set('sound', e.target.checked); if (e.target.checked) SFX.play('team-complete'); return; }
-    if (e.target.id === 'qbMonth') { $('#qbCard').dataset.month = e.target.value; renderQb(); return; }
+    if (e.target.id === 'qbMonth') { $('#qbCard').dataset.month = e.target.value; const [yy, mm] = e.target.value.split('-').map(Number), st = new Date(yy, mm - 1, 1).toISOString(); if (histFrom && st < histFrom) loadHistory(st).then(renderQb); renderQb(); return; }
     if (e.target.dataset.qb) { const q = qbSettings(); q[e.target.dataset.qb] = e.target.dataset.qb === 'next' ? +e.target.value : e.target.value.trim(); api.saveSetting('qb', q).then(() => { toast(t('saved')); qbSoon(); }); return; }
     if (e.target.id === 'cycleSel') { api.saveSetting('cycle', +e.target.value); refresh(); renderTeam(); }
     if (e.target.dataset.price != null) {

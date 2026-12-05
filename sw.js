@@ -1,7 +1,7 @@
 /* Ruta360 service worker: the app and the San Joaquin County map work offline. */
-const SHELL = 'ruta360-shell-v27', TILES = 'ruta360-tiles-v2', MAPC = 'ruta360-map-v1';
+const SHELL = 'ruta360-shell-v32', TILES = 'ruta360-tiles-v2', MAPC = 'ruta360-map-v1';
 const MAPS = ['map/california.pmtiles', 'map/region.pmtiles'];
-const FILES = ['./', 'index.html', 'css/app.css?v=27', 'js/app.js?v=27', 'js/i18n.js?v=27', 'data/stores.js?v=27', 'config.js?v=27',
+const FILES = ['./', 'index.html', 'css/app.css?v=32', 'js/app.js?v=32', 'js/i18n.js?v=32', 'data/stores.js?v=32', 'config.js?v=32',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet-heat.js', 'vendor/protomaps-leaflet.js', 'vendor/supabase.js',
   'icons/icon.svg', 'logos/food4less.png', 'logos/ranchosanmiguel.png', 'logos/savemart.png', 'logos/costless.png', 'logos/lasuperior.png', 'logos/foodmaxx.png', 'logos/groceryoutlet.png', 'logos/maxxvalue.png', 'logos/totalwine.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'manifest.webmanifest'];
 const mapUrl = f => new URL(f, self.registration.scope).href;
@@ -50,7 +50,7 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   const mf = MAPS.find(f => u.origin === location.origin && u.pathname.endsWith('/' + f));
   if (mf) { e.respondWith(serveMap(e.request, mapUrl(mf))); return; }
-  if (/supabase\.co|nominatim|photon/.test(u.hostname)) return;            // live data: always network
+  if (/supabase\.co|nominatim|photon|open-meteo/.test(u.hostname)) return;            // live data: always network
   if (/tile\.openstreetmap\.org|arcgisonline\.com/.test(u.hostname)) {      // online fallback tiles: cache as you browse
     e.respondWith(caches.open(TILES).then(async c => {
       const hit = await c.match(e.request);
@@ -63,4 +63,22 @@ self.addEventListener('fetch', e => {
     e.respondWith(fetch(e.request).then(r => { if (r.ok) { const cp = r.clone(); caches.open(SHELL).then(c => c.put(e.request, cp)); } return r; })
       .catch(() => caches.match(e.request).then(r => r || (e.request.mode === 'navigate' ? caches.match('index.html') : new Response('', { status: 404 })))));
   }
+});
+
+/* ---------- push notifications (sent by the Supabase Edge Function "notify") */
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Ruta360', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Ruta360', {
+    body: d.body || '', tag: d.tag || undefined, renotify: !!d.tag, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png',
+    data: { url: d.url || './#team' }, vibrate: [80, 40, 80],
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || './', self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) { if (c.url.startsWith(self.registration.scope)) { c.focus(); c.navigate(url).catch(() => {}); return; } }
+    return self.clients.openWindow(url);
+  }));
 });
