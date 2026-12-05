@@ -58,7 +58,14 @@ const ICON = {
   skip: '<svg viewBox="0 0 24 24"><path d="m5 5 8 7-8 7V5Zm12 0v14"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
   pin: '<svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  star: '<svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  mail: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
   phone: '<svg viewBox="0 0 24 24"><path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2Z"/></svg>',
+  store: '<svg viewBox="0 0 24 24"><path d="M4 9.5 5.5 4h13L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8M10 20v-5h4v5"/></svg>',
+  minus: '<svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>',
+  file: '<svg viewBox="0 0 24 24"><path d="M14 3H6v18h12V7l-4-4Z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg>',
   undo: '<svg viewBox="0 0 24 24"><path d="M4 4v6h6"/><path d="M4.5 10A8 8 0 1 1 6 16.5"/></svg>',
   bag: '<svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2L5 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg>',
   up: '<svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>',
@@ -75,7 +82,7 @@ const state = {
   tab: 'map',
   user: ls.get('user', null) || { id: uid(), name: '' },
   geo: {}, meta: {}, visits: [], settings: { prices: {}, cycle: 15 },
-  filters: { q: '', city: '', region: '', pri: new Set(), more: new Set(), sort: 'y' },
+  filters: { q: '', city: '', region: '', type: '', pri: new Set(), more: new Set(), sort: 'y' },
   route: ls.get('route', { ids: [], skipped: [], startMode: 'gps', mode: 'eff', tiers: 'all' }),
   gps: null, sel: null, priSeg: 'all', heat: ls.get('heat', true), layer: 'streets',
   sync: 'local', online: 1, zones: ls.get('zones', true), county: ls.get('county', ''), tableSort: { k: 'y', d: -1 },
@@ -125,6 +132,24 @@ function regionOf(s) {
   if (s.c === 'Stockton') { const c = ll(s.id); if (!c) return 'stkc'; return c[0] >= 37.99 ? 'stkn' : c[0] < 37.94 ? 'stks' : 'stkc'; }
   return ({ stan: 'mod', sac: 'sacc' })[s.k] || 'stkc';
 }
+/* store type: big grocery chains, gas & convenience chains, independents */
+const CHAINS = [
+  ['Food 4 Less', /^Food 4 Less/i, 'big'], ['Rancho San Miguel', /^Rancho San Miguel/i, 'big'], ['Save Mart', /^Save Mart (#|Foods)/i, 'big'],
+  ['Cost Less', /^Cost Less/i, 'big'], ['La Superior', /^La Superior/i, 'big'], ['Food Maxx', /^Food Maxx/i, 'big'], ['Grocery Outlet', /^Grocery Outlet/i, 'big'],
+  ['Maxx Value', /^Maxx Value/i, 'big'], ['Total Wine & More', /^Total Wine/i, 'big'],
+  ['ampm', /(^|\s)(am\/pm|ampm)\b|^arco am/i, 'conv'], ['Chevron', /chevron/i, 'conv'], ['7-Eleven', /^7-Eleven/i, 'conv'], ['76', /^76\b|\b76$/i, 'conv'], ['Shell', /\bshell\b/i, 'conv'],
+];
+const LOGOS = { 'Food 4 Less': 'food4less', 'Rancho San Miguel': 'ranchosanmiguel', 'Save Mart': 'savemart', 'Cost Less': 'costless', 'La Superior': 'lasuperior',
+  'Food Maxx': 'foodmaxx', 'Grocery Outlet': 'groceryoutlet', 'Maxx Value': 'maxxvalue', 'Total Wine & More': 'totalwine' };
+const logoSrc = n => LOGOS[n] ? `logos/${LOGOS[n]}.png` : '';
+const logoImg = (n, cls = '') => LOGOS[n] ? `<img class="logo ${cls}" src="${logoSrc(n)}" alt="${esc(n)}" loading="lazy" decoding="async">` : '';
+const CHAIN_CACHE = {};
+function chainOf(s) {
+  if (s.id in CHAIN_CACHE) return CHAIN_CACHE[s.id];
+  const c = CHAINS.find(([, re]) => re.test(s.n));
+  return CHAIN_CACHE[s.id] = c ? { name: c[0], type: c[2] } : { name: '', type: 'ind' };
+}
+const isBig = s => chainOf(s).type === 'big';
 const VIEW = () => state.county ? STORES.filter(s => s.k === state.county) : STORES;
 const viewRegions = () => state.county ? REGIONS.filter(r => r.co === state.county) : REGIONS;
 const regName = k => t('reg_' + k);
@@ -157,8 +182,8 @@ function lastCover(id) {   // newest serviced visit, unless someone marked "not 
   return null;
 }
 function lastRecheck(id) { const v = visitsFor(id)[0]; return v && isRecheck(v) ? v : null; }
-const outcomeLabel = v => isRecheck(v) ? t('oRecheck') : ({ order: t('oOrder'), noorder: t('oNoOrder'), followup: t('oFollow'), closed: t('oClosed') }[v.outcome] || v.outcome);
-const noteText = v => isRecheck(v) ? String(v.note).slice(RECHECK.length).trim() : (v.note || '');
+const outcomeLabel = v => { const k = kindOf(v); return ({ sale: t('kSale'), swap: t('kSwap'), checkin: t('kCheckin'), lead: t('kLead'), unsure: t('kUnsure'), nosale: t('kNoSale'), closed: t('kClosed'), followup: t('oFollow'), recheck: t('oRecheck') })[k] || v.outcome; };
+const noteText = v => String(v.note || '').replace(/^#(recheck|swap|checkin|lead|unsure)\b\s*/, '');
 function cycleDays() { return +state.settings.cycle || +state.prefs.cycle || 15; }
 function coverInfo(id) {
   const v = lastCover(id);
@@ -191,6 +216,8 @@ function tasksForRaw(s) {
   if (ci.due) out.push({ k: 'follow', strong: true, txt: t('tFollow') });
   const rc = lastRecheck(s.id);
   if (rc) out.push({ k: 'recheck', strong: true, txt: t('tRecheck', { r: rc.rep_name || '—', w: ago(rc.created_at) }) + (noteText(rc) ? ' “' + noteText(rc) + '”' : '') });
+  const us = state.visits.find(v => v.store_id === s.id && kindOf(v) === 'unsure' && (!actOf(v)?.status || ['open', 'claimed'].includes(actOf(v).status)));
+  if (us) out.push({ k: 'unsure', strong: true, txt: t('tUnsure', { r: us.rep_name || '—', w: ago(us.created_at) }) + (noteText(us) ? ' “' + noteText(us) + '”' : '') });
   if (s.st === 'winback') out.push({ k: 'winback', strong: true, txt: t('tWinback', { p: tp }) });
   if (s.st === 'reorder' && s.e >= 8 && pc.change != null && pc.change <= -.4) out.push({ k: 'decline', strong: true, txt: t('tDecline', { pct: Math.round(-pc.change * 100), p: topProducts(s, 1)[0] || tp }) });
   if (s.pr === 'opp') out.push({ k: 'opp', strong: true, txt: t('tOpp') });
@@ -296,7 +323,7 @@ function currentOrigin() {
 }
 function tierOk(s) {
   const m = state.route.tiers;
-  return m === 'all' || (m === 'hm' && (s.pr === 'high' || s.pr === 'med')) || (m === 'h' && s.pr === 'high') || (m === 'wb' && (s.st === 'winback' || coverInfo(s.id).due));
+  return m === 'all' || (m === 'big' && isBig(s)) || (m === 'hm' && (s.pr === 'high' || s.pr === 'med')) || (m === 'h' && s.pr === 'high') || (m === 'wb' && (s.st === 'winback' || coverInfo(s.id).due));
 }
 function computeRoute() {
   const ids = state.route.ids.filter(id => BYID[id]);
@@ -429,12 +456,14 @@ async function startLive() {
     const st = Object.fromEntries(s.data.map(r => [r.key, r.value]));
     state.settings = Object.assign({ prices: {}, cycle: 15 }, st);
     mergePregeo(); bump();
+    if (myRole() && (state.settings.roles || {})[sbUser.id] !== myRole()) api.saveSetting('roles', Object.assign({}, state.settings.roles || {}, { [sbUser.id]: myRole() }));
     local.persist();
     channels.forEach(ch => sb.removeChannel(ch)); channels = [];
     const ch = sb.channel('ruta-db')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_visits' }, onVisitChange)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_geo' }, p => { const r = p.new; if (r?.store_id) { state.geo[r.store_id] = { lat: r.lat, lng: r.lng, q: r.quality, src: r.source }; refreshSoon(); } })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_store_meta' }, p => { const r = p.new; if (r?.store_id) { const isNew = !state.meta[r.store_id]; state.meta[r.store_id] = r.data || {}; if (isChatId(r.store_id)) { renderChat(); if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted && state.tab !== 'team') toast(t('chatNew', { r: r.data?.rep || '?' }) + ': ' + String(r.data?.body || '').slice(0, 60)); return; } buildStores(); refreshSoon(); } })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_store_meta' }, p => { const r = p.new; if (r?.store_id) { const isNew = !state.meta[r.store_id]; state.meta[r.store_id] = r.data || {}; if (isChatId(r.store_id)) { renderChat(); if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted) { const rr = roleById(r.data?.rep_id); SFX.play(rr ? 'chat-' + rr : 'chat'); } if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted && state.tab !== 'team') toast(t('chatNew', { r: r.data?.rep || '?' }) + ': ' + String(r.data?.body || '').slice(0, 60)); return; } if (isNew && String(r.store_id).startsWith('order:') && r.data?.rating && r.data.rating <= 3 && r.data?.kind !== 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('chat-dev'); toast(t('fbNew', { n: r.data.rating, r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#fbCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); }
+        if (isNew && String(r.store_id).startsWith('order:') && r.data?.kind === 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('chat-dev'); toast(t('uqNew', { r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#unsureCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); } buildStores(); refreshSoon(); } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_settings' }, p => { const r = p.new; if (r?.key) { state.settings[r.key] = r.value; rankSpenders(); refreshSoon(); } })
       .subscribe(st => { if (st === 'SUBSCRIBED') setSync('live'); if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') setSync('offline'); });
     const pres = sb.channel('ruta-presence', { config: { presence: { key: state.user.id } } });
@@ -451,6 +480,7 @@ function onVisitChange(p) {
   if (i >= 0) state.visits[i] = r; else {
     state.visits.push(r);
     actNewest = r.id; setTimeout(() => { actNewest = null; }, 6000);
+    if (r.rep_id !== state.user.id && BYID[r.store_id] && COVER_OUTCOMES.has(r.outcome)) SFX.play('team-complete');
     if (r.rep_id !== state.user.id && BYID[r.store_id]) toast(t('teammateVisited', { r: r.rep_name || '?', s: BYID[r.store_id].n }));
   }
   local.persist(); refreshSoon();
@@ -660,10 +690,11 @@ const mlyUrl = s => { const c = ll(s.id); return c ? `https://www.mapillary.com/
 function pinHtml(s) {
   const ci = coverInfo(s.id), rk = RANK[s.id], chk = needsCheck(s);
   const tags = (rk && rk <= TOP_N ? '<span class="tg money">$</span>' : '') + (chk ? `<span class="tg eye">${ICON.eye}</span>` : '');
-  return `<div class="pin ${ci.covered ? 'done' : s.pr}${state.sel === s.id ? ' sel' : ''}${rk && rk <= TOP_N ? ' big' : ''}"><span class="c"></span>${tags ? `<span class="tags">${tags}</span>` : ''}</div>`;
+  const bigc = isBig(s);
+  return `<div class="pin ${ci.covered ? 'done' : s.pr}${state.sel === s.id ? ' sel' : ''}${rk && rk <= TOP_N ? ' big' : ''}${bigc ? ' chain' : ''}"><span class="c">${bigc && !ci.covered ? ICON.store : ''}</span>${tags ? `<span class="tags">${tags}</span>` : ''}</div>`;
 }
-function pinKey(s) { const ci = coverInfo(s.id); return [s.pr, ci.covered, needsCheck(s), RANK[s.id] <= TOP_N, state.sel === s.id].join('|'); }
-function makeIcon(s) { const big = RANK[s.id] <= TOP_N; return L.divIcon({ className: '', html: pinHtml(s), iconSize: big ? [20, 20] : [16, 16], iconAnchor: big ? [10, 10] : [8, 8], popupAnchor: [0, -14] }); }
+function pinKey(s) { const ci = coverInfo(s.id); return [isBig(s), s.pr, ci.covered, needsCheck(s), RANK[s.id] <= TOP_N, state.sel === s.id].join('|'); }
+function makeIcon(s) { const big = RANK[s.id] <= TOP_N || isBig(s); return L.divIcon({ className: '', html: pinHtml(s), iconSize: big ? [20, 20] : [16, 16], iconAnchor: big ? [10, 10] : [8, 8], popupAnchor: [0, -14] }); }
 function updateMarker(id) {
   const s = BYID[id], c = ll(id);
   let m = markers[id];
@@ -686,9 +717,10 @@ function popupHtml(s) {
   const ci = coverInfo(s.id), rk = RANK[s.id], tasks = tasksFor(s), strong = tasks.filter(x => x.strong);
   const meta = state.meta[s.id] || {}, inR = state.route.ids.includes(s.id);
   return `<div class="pop">
+    ${isBig(s) ? `<div class="pop-logo">${logoImg(chainOf(s).name)}</div>` : ''}
     <h4>${esc(s.n)}</h4>
     <div class="s">${esc(s.a)}, ${esc(s.c)}</div>
-    <div class="sd-badges">${tierBadge(s)}${s.st === 'winback' ? `<span class="badge winback">${t('winback')}</span>` : ''}${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">${ICON.check}${t('confirmed')}</span>` : ''}</div>
+    <div class="sd-badges">${isBig(s) ? `<span class="badge chain">${ICON.store}${esc(chainOf(s).name)}</span>` : ''}${tierBadge(s)}${s.st === 'winback' ? `<span class="badge winback">${t('winback')}</span>` : ''}${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">${ICON.check}${t('confirmed')}</span>` : ''}</div>
     <div class="kv"><div><b>${fmtC(s.y)}</b><span>${t('store2026')}</span></div><div><b>${fmtC(s.r)}</b><span>${t('storeRecent')}</span></div><div><b>${ci.last ? ago(ci.last.created_at) : '—'}</b><span>${t('lastVisit')}</span></div></div>
     ${!ci.covered && strong.length ? `<div class="s" style="color:#fff;font-weight:600">${ICON.eye.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px;color:#ff3347"')} ${t('tasks')}</div><ul>${strong.slice(0, 3).map(x => `<li>${esc(x.txt)}</li>`).join('')}</ul><div class="s">${esc(improveLine(s))}</div>` : ''}
     ${pitchLine(s) ? `<div class="pitch">${ICON.bag}<span>${esc(pitchLine(s))}</span></div>` : ''}
@@ -716,9 +748,11 @@ function syncMarkers(ids) {
 function drawHeat() {
   if (heat) { map.removeLayer(heat); heat = null; }
   if (!state.heat || state.tab === 'route' || !L.heatLayer) return;
+  const sz = map.getSize(); if (!sz.x || !sz.y) return;   // map hidden behind another tab
   const pts = [];
   for (const id of visibleIds) { const c = ll(id), s = BYID[id]; if (!c || !s) continue; const w = needScore(s); if (w > 0.05) pts.push([c[0], c[1], w]); }
   heat = L.heatLayer(pts, { radius: 30, blur: 24, maxZoom: 13, max: 1, minOpacity: .25, gradient: { .15: '#3a0006', .35: '#8a000e', .55: '#d4001a', .75: '#ff3b2f', .92: '#ff8a3d', 1: '#ffd36b' } }).addTo(map);
+  if (heat && heat._redraw) { const rd = heat._redraw; heat._redraw = function () { const z = this._map && this._map.getSize(); if (z && z.x && z.y) rd.call(this); }; }
 }
 const drawHeatSoon = debounce(drawHeat, 600);
 const zonesSoon = debounce(() => { if (state.tab === 'map') { drawZones(); renderRegions(); } }, 1500);
@@ -777,9 +811,11 @@ function filtered() {
   let arr = VIEW().filter(s => {
     if (f.city && s.c !== f.city) return false;
     if (f.region && regionOf(s) !== f.region) return false;
+    if (f.type) { const ch = chainOf(s); if (f.type.startsWith('chain:') ? ch.name !== f.type.slice(6) : ch.type !== f.type) return false; }
     if (f.pri.size && !f.pri.has(s.pr)) return false;
     if (f.more.has('check') && !needsCheck(s)) return false;
     if (f.more.has('top') && !(RANK[s.id] <= TOP_N)) return false;
+    if (f.more.has('big') && !isBig(s)) return false;
     if (f.more.has('winback') && s.st !== 'winback') return false;
     if (f.more.has('pending') && coverInfo(s.id).covered) return false;
     if (f.more.has('done') && !coverInfo(s.id).covered) return false;
@@ -793,7 +829,7 @@ function filtered() {
 }
 function rowHtml(s, opts = {}) {
   const ci = coverInfo(s.id), rk = RANK[s.id], inR = state.route.ids.includes(s.id);
-  const ic = (rk && rk <= TOP_N ? '<span class="mini-ic money">$</span>' : '') + (needsCheck(s) ? `<span class="mini-ic eye">${ICON.eye}</span>` : '') + (ci.covered ? `<span class="mini-ic done">${ICON.check}</span>` : '');
+  const ic = (isBig(s) ? `<span class="logo-chip" title="${esc(chainOf(s).name)}">${logoImg(chainOf(s).name)}</span>` : '') + (rk && rk <= TOP_N ? '<span class="mini-ic money">$</span>' : '') + (needsCheck(s) ? `<span class="mini-ic eye">${ICON.eye}</span>` : '') + (ci.covered ? `<span class="mini-ic done">${ICON.check}</span>` : '');
   const sub = opts.sub ?? `${esc(s.c)} · ${t(s.st)}${ci.last ? ' · ' + ago(ci.last.created_at) : ''}`;
   return `<div class="row${state.sel === s.id ? ' sel' : ''}" role="listitem" data-open="${s.id}">
     <span class="dot" style="background:var(--${ci.covered ? 'ok' : s.pr})"></span>
@@ -806,8 +842,14 @@ function renderFilters() {
   const cities = [...new Set(VIEW().map(s => s.c))].sort();
   $('#fCity').innerHTML = `<option value="">${t('allCities')}</option>` + cities.map(c => `<option${c === state.filters.city ? ' selected' : ''}>${esc(c)}</option>`).join('');
   $('#fSort').value = state.filters.sort;
+  const V = VIEW(), cnt = fn => V.filter(fn).length, opt = (v, l) => `<option value="${esc(v)}"${state.filters.type === v ? ' selected' : ''}>${esc(l)}</option>`;
+  const chains = CHAINS.filter(c => c[2] === 'big').map(c => [c[0], cnt(s => chainOf(s).name === c[0])]).filter(c => c[1]).sort((a, b) => b[1] - a[1]);
+  const convs = CHAINS.filter(c => c[2] === 'conv').map(c => [c[0], cnt(s => chainOf(s).name === c[0])]).filter(c => c[1]).sort((a, b) => b[1] - a[1]);
+  $('#fType').innerHTML = opt('', t('allTypes')) + `<optgroup label="${esc(t('bigChains'))}">` + opt('big', t('allBig') + ' (' + cnt(isBig) + ')') + chains.map(([n, c]) => opt('chain:' + n, n + ' (' + c + ')')).join('') + '</optgroup>'
+    + `<optgroup label="${esc(t('convChains'))}">` + opt('conv', t('allConv') + ' (' + cnt(s => chainOf(s).type === 'conv') + ')') + convs.map(([n, c]) => opt('chain:' + n, n + ' (' + c + ')')).join('') + '</optgroup>'
+    + opt('ind', t('independent') + ' (' + cnt(s => chainOf(s).type === 'ind') + ')');
   $('#fPri').innerHTML = TIERS.map(k => `<button type="button" class="chip${state.filters.pri.has(k) ? ' on' : ''}" data-pri="${k}"><span class="d" style="background:var(--${k})"></span>${t(k)} <b>${VIEW().filter(s => s.pr === k).length}</b></button>`).join('');
-  const more = [['check', t('needsCheck')], ['top', '$ ' + t('bigSpender')], ['winback', t('winback')], ['pending', t('pending')], ['done', t('confirmed')]];
+  const more = [['big', t('bigChains')], ['check', t('needsCheck')], ['top', '$ ' + t('bigSpender')], ['winback', t('winback')], ['pending', t('pending')], ['done', t('confirmed')]];
   $('#fMore').innerHTML = more.map(([k, l]) => `<button type="button" class="chip${state.filters.more.has(k) ? ' on' : ''}" data-more="${k}">${esc(l)}</button>`).join('');
 }
 function renderList() {
@@ -826,7 +868,7 @@ function renderCounty() {
 function setCounty(k) {
   state.county = k; ls.set('county', k);
   state.filters.city = ''; state.filters.region = '';
-  renderCounty(); renderFilters(); refresh(); if (state.tab === 'priority') renderPriority(); if (state.tab === 'revenue') renderRevenue();
+  renderCounty(); renderFilters(); refresh(); if (state.tab === 'priority') renderPriority(); if (state.tab === 'chains') renderChains(); if (state.tab === 'revenue') renderRevenue();
   if (state.tab === 'map') fitStores(VIEW().map(s => s.id));
 }
 function renderRegions() {
@@ -887,26 +929,878 @@ function renderLegend() {
   if (lg.dataset.init !== '1') { lg.dataset.init = '1'; if (ls.get('legendMin', window.innerWidth < 1024)) lg.classList.add('min'); }
   lg.innerHTML = `<div class="legend-top"><button type="button" class="legend-btn" id="legendBtn" aria-expanded="${!lg.classList.contains('min')}"><span class="heat-sw"></span>${t('legend')}</button><button type="button" class="legend-x" id="legendX" aria-label="${t('hide')}">${ICON.x}</button></div>
     <div class="li"><span class="heat-sw"></span><span>${t('legendHeat')}</span></div>
+    <div class="li"><span class="mini-ic store">${ICON.store}</span><span>${t('legendChain')}</span></div>
     <div class="li"><span class="mini-ic money">$</span><span>${t('legendTop')}</span></div>
     <div class="li"><span class="mini-ic eye">${ICON.eye}</span><span>${t('legendEye')}</span></div>
     <div class="li"><span class="mini-ic done">${ICON.check}</span><span>${t('legendDone', { d: cycleDays() })}</span></div>
     <div class="li"><span class="dots">${TIERS.map(k => `<i style="background:var(--${k})"></i>`).join('')}</span><span>${TIERS.map(k => t(k)).join(' · ')}</span></div>`;
 }
 
+/* ---------- sound effects: synthesized live with Web Audio (original, no samples, royalty-free).
+   Optional: drop your own sounds/<name>.mp3 files (chat, chat-boss, chat-bossb, chat-dev, complete, team-complete) to replace any of them. */
+const SFX = (() => {
+  let ctx = null, master = null, verb = null; const files = {};
+  const on = () => ls.get('sound', true);
+  function init() {
+    if (ctx) return ctx;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return null;
+    ctx = new AC(); master = ctx.createGain(); master.gain.value = 0.55; master.connect(ctx.destination);
+    // small room reverb from a decaying noise impulse
+    const len = ctx.sampleRate * 1.6, buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
+    verb = ctx.createConvolver(); verb.buffer = buf; const vg = ctx.createGain(); vg.gain.value = 0.22; verb.connect(vg); vg.connect(master);
+    return ctx;
+  }
+  const unlock = () => { const c = init(); if (c && c.state === 'suspended') c.resume(); };
+  ['pointerdown', 'touchstart', 'keydown'].forEach(ev => window.addEventListener(ev, unlock, { passive: true }));
+  // one voice: oscillator (+ optional FM bell partial) through an envelope, dry + reverb
+  function tone(f, t0, dur, { type = 'sine', gain = 0.3, attack = 0.005, bell = 0, glide = 0, wet = 1, detune = 0 } = {}) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type; o.frequency.setValueAtTime(f, t0); o.detune.value = detune;
+    if (glide) o.frequency.exponentialRampToValueAtTime(f * glide, t0 + dur * 0.6);
+    if (bell) { const m = ctx.createOscillator(), mg = ctx.createGain(); m.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * bell, t0); mg.gain.exponentialRampToValueAtTime(1, t0 + dur); m.connect(mg); mg.connect(o.frequency); m.start(t0); m.stop(t0 + dur + 0.05); }
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + attack); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(master); if (wet) g.connect(verb);
+    o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+  function sparkle(t0, n = 6, base = 2600) { for (let i = 0; i < n; i++) tone(base * (1 + Math.random() * 0.8), t0 + i * 0.045 + Math.random() * 0.02, 0.18, { gain: 0.05, bell: 0.4 }); }
+  const N = m => 440 * Math.pow(2, (m - 69) / 12);   // MIDI note to Hz
+  const SYN = {
+    // teammate message: soft two-note pop
+    chat: t => { tone(N(81), t, 0.14, { gain: 0.22, type: 'sine' }); tone(N(88), t + 0.07, 0.2, { gain: 0.2, type: 'sine' }); },
+    // Jesse (yellow BOSS): bright golden bell arpeggio with sparkle
+    'chat-boss': t => { [76, 80, 83, 88].forEach((m, i) => tone(N(m), t + i * 0.06, 0.55, { gain: 0.16, bell: 1.2, type: 'sine' })); sparkle(t + 0.22, 5, 3200); },
+    // Genesis (blue BOSS/JEFA): airy glass chime, major-7th shimmer
+    'chat-bossb': t => { [79, 83, 86, 90].forEach((m, i) => tone(N(m), t + i * 0.07, 0.7, { gain: 0.14, bell: 0.7, type: 'triangle', detune: i % 2 ? 6 : -6 })); tone(N(95), t + 0.3, 0.9, { gain: 0.05, type: 'sine' }); },
+    // Juan (red DEV): digital double-blip and rising sweep
+    'chat-dev': t => { tone(N(84), t, 0.07, { gain: 0.13, type: 'square', wet: 0.4 }); tone(N(91), t + 0.08, 0.07, { gain: 0.13, type: 'square', wet: 0.4 }); tone(N(72), t + 0.17, 0.32, { gain: 0.14, type: 'sawtooth', glide: 3, wet: 0.6 }); tone(N(96), t + 0.38, 0.25, { gain: 0.08, bell: 0.6 }); },
+    // you completed a visit: achievement fanfare (arpeggio, chord swell, sparkle)
+    complete: t => {
+      [60, 64, 67, 72].forEach((m, i) => { tone(N(m), t + i * 0.085, 0.35, { gain: 0.2, type: 'triangle' }); tone(N(m + 12), t + i * 0.085, 0.3, { gain: 0.07, bell: 0.8 }); });
+      const c = t + 0.38;[72, 76, 79, 84].forEach((m, i) => tone(N(m), c, 1.3, { gain: 0.11, type: i % 2 ? 'triangle' : 'sine', attack: 0.02, detune: i * 3 - 4 }));
+      tone(N(48), c, 1.1, { gain: 0.14, type: 'sine', attack: 0.01 });
+      sparkle(c + 0.05, 9, 2400);
+    },
+    // a teammate completed a visit: short bright ding
+    'team-complete': t => { tone(N(84), t, 0.45, { gain: 0.12, bell: 1 }); tone(N(91), t + 0.09, 0.55, { gain: 0.1, bell: 1 }); },
+  };
+  async function file(name) {
+    if (name in files) return files[name];
+    files[name] = null;
+    try { const r = await fetch(`sounds/${name}.mp3`); if (r.ok && /audio/.test(r.headers.get('content-type') || 'audio')) files[name] = await ctx.decodeAudioData(await r.arrayBuffer()); } catch {}
+    return files[name];
+  }
+  async function play(name) {
+    if (!on() || !init()) return;
+    if (ctx.state === 'suspended') { try { await ctx.resume(); } catch { return; } }
+    const buf = await file(name);
+    if (buf) { const src = ctx.createBufferSource(), g = ctx.createGain(); g.gain.value = 0.9; src.buffer = buf; src.connect(g); g.connect(master); src.start(); return; }
+    (SYN[name] || SYN.chat)(ctx.currentTime + 0.02);
+  }
+  return { play, on };
+})();
+
+function celebrate() {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div'); box.className = 'celebrate';
+  box.innerHTML = `<div class="cel-badge">${ICON.check}</div>` + Array.from({ length: 18 }, (_, i) => `<i style="--a:${i * 20}deg;--d:${60 + (i % 3) * 22}px;--c:${['#3ddc84', '#ffe500', '#ff3347', '#2fb6ff'][i % 4]}"></i>`).join('');
+  document.body.appendChild(box); setTimeout(() => box.remove(), 1300);
+}
+
+/* ---------- expired product value loss. Cases are valued at the case price; single items at case price / units per case. */
+function packOf(p) { const v = +(state.settings.packs || {})[p]; if (v > 0) return v; const m = String(p).match(/\((\d+)\s*x/i); return m ? +m[1] : null; }
+function expValue(m) {
+  let val = 0, priced = true, units = 0;
+  for (const [p, n] of Object.entries(m.expired || {})) {
+    units += n; const pr = priceOf(p);
+    if (pr == null) { priced = false; continue; }
+    if (m.expUnit === 'item') { const pk = packOf(p); if (!pk) { priced = false; continue; } val += n * pr / pk; } else val += n * pr;
+  }
+  return { val, priced, units };
+}
+/* ---------- admin tab (bosses and dev) */
+const admPeriodStart = () => wkState.per === 'all' ? 0 : wkState.per === 'today' ? new Date(new Date().toDateString()).getTime() : Date.now() - +wkState.per * DAY;
+const inPeriod = v => new Date(v.created_at).getTime() >= admPeriodStart();
+function placements() {   // first time a product went into a store (from sales or swaps logged in the app)
+  const seen = {}, out = [];
+  const vis = state.visits.slice().sort((a, b) => a.created_at.localeCompare(b.created_at));
+  for (const v of vis) {
+    const s = BYID[v.store_id], m = actOf(v); if (!s || !m) continue;
+    const have = seen[s.id] || (seen[s.id] = new Set(s.p.filter(p => p[1] > 0 || p[2] > 0).map(p => p[0])));
+    const brought = Object.assign({}, m.swapIn || {}); for (const [p, n] of Object.entries(m.items || {})) brought[p] = (brought[p] || 0) + n;
+    for (const [p, n] of Object.entries(brought)) { if (n > 0 && !have.has(p)) { out.push({ v, s, p, n, swap: !!(m.swapIn && m.swapIn[p]) }); have.add(p); } }
+  }
+  return out.reverse();
+}
+function renderAdminNav() {
+  const ok = canAdmin(), b = $('#adminTab'); if (b) b.hidden = !ok;
+  const n = ok ? unsureOpen().length + fbOpen().length : 0, bd = $('#adminBadge'); if (bd) { bd.hidden = !n; bd.textContent = n; }
+  if (!ok && state.tab === 'admin') go('team');
+}
+function renderAdmin() {
+  if (!canAdmin()) return;
+  renderAdminNav();
+  const per = [['today', t('wkToday')], ['7', t('days', { n: 7 })], ['30', t('days', { n: 30 })], ['all', t('wkAll')]];
+  $('#admPer').innerHTML = per.map(([k, l]) => `<button type="button" class="chip${wkState.per === k ? ' on' : ''}" data-admper="${k}">${esc(l)}</button>`).join('');
+  const V = state.visits.filter(v => inPeriod(v) && BYID[v.store_id]);
+  let cases = 0, amt = 0, priced = true, expC = 0, expI = 0, loss = 0, lossPriced = true;
+  const byKind = {};
+  V.forEach(v => { const k = kindOf(v), m = actOf(v); byKind[k] = (byKind[k] || 0) + 1;
+    if (m?.items) for (const [p, n] of Object.entries(m.items)) { cases += n; const pr = priceOf(p); if (pr == null) priced = false; else amt += n * pr; }
+    if (m?.expired) { const ev = expValue(m); if (m.expUnit === 'item') expI += ev.units; else expC += ev.units; loss += ev.val; if (!ev.priced) lossPriced = false; } });
+  const pl = placements().filter(x => inPeriod(x.v)), uq = unsureOpen();
+  const K = (v, l, cls = '', sub = '') => `<div class="${cls}"><b class="num">${v}</b><span>${l}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  $('#admKpis').innerHTML = K(V.length, t('wkVisits')) + K(fmtC(cases), t('wkCases'), '', amt ? fmtMoney2(amt) + (priced ? '' : '+') : cases ? t('admNoPrice') : '')
+    + K(fmtC(expC) + (expI ? ` <i>+${fmtC(expI)} ${t('itemsWord')}</i>` : ''), t('admExpired'), expC || expI ? 'hot' : '', loss ? '−' + fmtMoney2(loss) + (lossPriced ? '' : '+') : expC || expI ? t('admNoPrice') : '')
+    + K(pl.length, t('admNew'), 'good') + K((byKind.checkin || 0) + (byKind.lead || 0), t('admChecks'), '', `${byKind.checkin || 0} ${t('kCheckin').toLowerCase()} · ${byKind.lead || 0} ${t('kLead').toLowerCase()}`)
+    + K(byKind.swap || 0, t('kSwap')) + K(uq.length, t('kUnsureShort'), uq.length ? 'hot' : '')
+    + (() => { const r = V.map(v => actOf(v)?.rating).filter(Boolean), a = r.length ? r.reduce((x, y) => x + y, 0) / r.length : 0, lo = fbOpen().length; return K(r.length ? a.toFixed(1) + '★' : '—', t('fbAvgK'), lo ? 'hot' : r.length ? 'good' : '', lo ? t('fbOpenK', { n: lo }) : r.length ? t('fbCount', { n: r.length }) : ''); })();
+  renderPulse(); renderFeedback(V); renderUnsure(); renderSales(V); renderExpired(V); renderPlacements(pl); renderChecks(V); renderWork(); renderPacks();
+}
+/* ---------- admin live pulse: animated income chart, growth vs previous period, product mix */
+let pulseSig = '';
+function countUp(el, to, fmt, ms = 900) {
+  if (!el) return; const from = +el.dataset.v || 0; el.dataset.v = to;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches || from === to) { el.textContent = fmt(to); return; }
+  const t0 = performance.now(), ease = x => 1 - Math.pow(1 - x, 3);
+  const step = now => { const k = Math.min(1, (now - t0) / ms); el.textContent = fmt(from + (to - from) * ease(k)); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function renderPulse() {
+  const el = $('#pulseCard'); if (!el) return;
+  const all = salesLines(state.visits.filter(v => BYID[v.store_id]));
+  const priced = all.some(x => x.amt != null), val = x => priced ? (x.amt || 0) : x.n;
+  const fmtV = n => priced ? fmtMoney2(n).replace(/\.\d\d$/, '') : fmtC(Math.round(n)) + ' ' + t('casesWord');
+  const dayMs = DAY, today0 = new Date(new Date().toDateString()).getTime();
+  const first = all.length ? Math.min(...all.map(x => new Date(new Date(x.v.created_at).toDateString()).getTime())) : today0;
+  const nDays = wkState.per === 'all' ? Math.max(7, Math.round((today0 - first) / dayMs) + 1) : wkState.per === 'today' ? 7 : +wkState.per;
+  const start = today0 - (nDays - 1) * dayMs, prevStart = start - nDays * dayMs;
+  const days = Array.from({ length: nDays }, (_, i) => ({ t: start + i * dayMs, v: 0, c: 0 }));
+  let prev = 0; const prod = {};
+  all.forEach(x => { const d = new Date(new Date(x.v.created_at).toDateString()).getTime();
+    if (d >= start) { const b = days[Math.round((d - start) / dayMs)]; if (b) { b.v += val(x); b.c += x.n; } prod[x.p] = (prod[x.p] || 0) + val(x); }
+    else if (d >= prevStart) prev += val(x); });
+  let run = 0; const cum = days.map(d => (run += d.v));
+  const total = run, todayV = days[days.length - 1].v, growth = prev ? (total - prev) / prev : null;
+
+  // forecast: month-to-date, projected month and year at the current pace, goal progress
+  const now = new Date(), mStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime(), dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate(), dayN = now.getDate();
+  let mtd = 0, last30 = 0; const stores = {};
+  all.forEach(x => { const ts = new Date(x.v.created_at).getTime(); if (ts >= mStart) mtd += val(x); if (ts >= Date.now() - 30 * DAY) last30 += val(x); if (ts >= start) stores[x.s.id] = (stores[x.s.id] || 0) + val(x); });
+  const projM = dayN ? mtd / dayN * dim : 0, projY = last30 / 30 * 365, goal = +(state.settings.goal || 0);
+  const topStore = Object.entries(stores).sort((a, b) => b[1] - a[1])[0], topProd = Object.entries(prod).sort((a, b) => b[1] - a[1])[0];
+  const gp = goal ? Math.min(1, mtd / goal) : 0, gpp = goal ? Math.min(1, projM / goal) : 0;
+  const sig = [wkState.per, state.lang, total, prev, todayV, Object.keys(prod).length, goal, el.clientWidth > 0].join('|');
+  if (sig === pulseSig && el.dataset.ready) return; pulseSig = sig; el.dataset.ready = '1';
+  // chart geometry
+  const W = Math.max(300, Math.round((el.clientWidth || 680) - 36)), H = innerWidth < 560 ? 180 : 210, pl = 8, pr = 8, pt = 16, pb = 26, max = Math.max(1, ...cum) * 1.12;
+  const X = i => pl + (nDays === 1 ? 0 : i / (nDays - 1)) * (W - pl - pr), Y = v => pt + (1 - v / max) * (H - pt - pb);
+  const pts = cum.map((v, i) => [X(i), Y(v)]);
+  const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
+  const area = line + ` L${X(nDays - 1).toFixed(1)} ${H - pb} L${X(0).toFixed(1)} ${H - pb} Z`;
+  const bw = Math.max(2, (W - pl - pr) / nDays * 0.5), bmax = Math.max(1, ...days.map(d => d.v));
+  const loc = state.lang === 'es' ? 'es-US' : 'en-US', dl = ts => new Date(ts).toLocaleDateString(loc, { month: 'short', day: 'numeric' });
+  const ticks = [0, Math.floor((nDays - 1) / 2), nDays - 1].filter((v, i, a) => a.indexOf(v) === i);
+  const P = Object.entries(prod).sort((a, b) => b[1] - a[1]).slice(0, 6), pmax = Math.max(1, ...P.map(x => x[1]));
+  const per = { today: t('wkToday'), all: t('wkAll') }[wkState.per] || t('days', { n: wkState.per });
+  el.innerHTML = `<div class="pl-head"><div><span class="pl-live"><i></i>${t('plsLive')}</span><h2>${t('plsTitle')}</h2></div><span class="muted">${esc(per)}</span></div>
+    <div class="pl-hero">
+      <div class="pl-big"><b class="num" id="plTotal">${fmtV(0)}</b><span>${priced ? t('plsIncome') : t('plsCases')}</span></div>
+      <div class="pl-stat ${growth == null ? '' : growth >= 0 ? 'up' : 'down'}"><b class="num">${growth == null ? '—' : (growth >= 0 ? '▲ ' : '▼ ') + Math.abs(Math.round(growth * 100)) + '%'}</b><span>${t('plsVsPrev')}${prev ? ' · ' + fmtV(prev) : ''}</span></div>
+      <div class="pl-stat"><b class="num" id="plToday">${fmtV(0)}</b><span>${t('wkToday')}</span></div>
+    </div>
+    <div class="pl-fc">
+      <div class="pl-goal"><div class="pl-goal-h"><span>${t('plsMonth', { m: (m => m[0].toUpperCase() + m.slice(1))(now.toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'long' })) })}</span><button type="button" class="pl-goal-btn" id="plGoalBtn">${goal ? t('plsGoalIs', { g: fmtV(goal) }) : t('plsSetGoal')}</button></div>
+        <div class="pl-gbar"><i class="pl-gproj" style="--w:${(goal ? gpp : Math.min(1, projM ? mtd / projM : 0)) * 100}%"></i><i class="pl-gnow" style="--w:${(goal ? gp : (projM ? mtd / projM : 0)) * 100}%"></i></div>
+        <div class="pl-gnums"><span><b>${fmtV(mtd)}</b> ${t('plsSoFar')}</span><span>${t('plsProjected')} <b>${fmtV(projM)}</b>${goal ? ` · ${Math.round(projM / goal * 100)}% ${t('plsOfGoal')}` : ''}</span></div></div>
+      <div class="pl-fgrid">
+        <div><span>${t('plsYear')}</span><b class="num">${fmtV(projY)}</b><small>${t('plsYearSub')}</small></div>
+        <div><span>${t('plsTopProd')}</span><b>${topProd ? esc(skuName(topProd[0])) : '—'}</b><small>${topProd ? fmtV(topProd[1]) : ''}</small></div>
+        <div><span>${t('plsTopStore')}</span><b>${topStore ? esc(BYID[topStore[0]].n) : '—'}</b><small>${topStore ? fmtV(topStore[1]) + ' · ' + esc(BYID[topStore[0]].c) : ''}</small></div>
+      </div>
+      <p class="hint pl-fnote">${t('plsFcNote')}</p>
+    </div>
+    ${total ? `<div class="pl-chart"><svg viewBox="0 0 ${W} ${H}" style="height:auto;aspect-ratio:${W}/${H}" role="img" aria-label="${t('plsTitle')}">
+      <defs><linearGradient id="plg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f5c542" stop-opacity=".32"/><stop offset="1" stop-color="#f5c542" stop-opacity="0"/></linearGradient></defs>
+      ${[.25, .5, .75].map(f => `<line x1="${pl}" x2="${W - pr}" y1="${(pt + f * (H - pt - pb)).toFixed(1)}" y2="${(pt + f * (H - pt - pb)).toFixed(1)}" class="pl-grid"/>`).join('')}
+      <line x1="${pl}" x2="${W - pr}" y1="${H - pb}" y2="${H - pb}" class="pl-axis"/>
+      ${days.map((d, i) => d.v ? `<rect class="pl-bar" x="${(X(i) - bw / 2).toFixed(1)}" y="${(H - pb - d.v / bmax * (H - pt - pb) * 0.35).toFixed(1)}" width="${bw.toFixed(1)}" height="${(d.v / bmax * (H - pt - pb) * 0.35).toFixed(1)}" rx="2" style="animation-delay:${(i / nDays * 0.8).toFixed(2)}s"/>` : '').join('')}
+      <path d="${area}" fill="url(#plg)" class="pl-area"/>
+      <path d="${line}" class="pl-line" pathLength="1"/>
+      <circle cx="${pts[pts.length - 1][0].toFixed(1)}" cy="${pts[pts.length - 1][1].toFixed(1)}" r="5" class="pl-dot"/>
+      <line class="pl-cross" id="plCross" y1="${pt}" y2="${H - pb}" x1="0" x2="0" style="display:none"/>
+      ${ticks.map(i => `<text x="${X(i).toFixed(1)}" y="${H - 8}" class="pl-tick" text-anchor="${i === 0 ? 'start' : i === nDays - 1 ? 'end' : 'middle'}">${dl(days[i].t)}</text>`).join('')}
+    </svg><div class="pl-tip" id="plTip" hidden></div></div>
+    <div class="pl-legend"><span><i class="lg-line"></i>${t('plsRunning')}</span><span><i class="lg-bar"></i>${t('plsDaily')}</span></div>`
+    : `<div class="empty-st">${t('slEmpty')}</div>`}
+    ${P.length ? `<div class="pl-mix"><div class="sku-group">${t('plsMix')}</div>${P.map(([p, v], i) => `<div class="pl-mrow"><span>${esc(skuName(p))}</span><span class="pl-mbar"><i style="--w:${(v / pmax * 100).toFixed(1)}%;animation-delay:${(0.15 + i * 0.08).toFixed(2)}s"></i></span><b>${fmtV(v)}</b></div>`).join('')}</div>` : ''}
+    ${!priced && all.length ? `<p class="hint" style="margin:10px 0 0">${t('plsNoPrice')}</p>` : ''}`;
+  countUp($('#plTotal'), total, fmtV, 1100); countUp($('#plToday'), todayV, fmtV, 900);
+  $('#plGoalBtn').onclick = () => {
+    $('#modalCard').innerHTML = `<h2>${t('plsGoalT')}</h2><p class="hint" style="margin-top:-4px">${t('plsGoalH')}</p><label class="fld">${priced ? t('plsGoalD') : t('plsGoalC')}<input type="number" id="goalIn" min="0" step="100" inputmode="decimal" value="${goal || ''}"></label><div class="btn-row"><button type="button" class="btn ghost" id="gC">${t('cancel')}</button><button type="button" class="btn primary" id="gS" style="flex:1">${t('save')}</button></div>`;
+    $('#modal').hidden = false; $('#gC').onclick = () => { $('#modal').hidden = true; };
+    $('#gS').onclick = async () => { await api.saveSetting('goal', Math.max(0, +$('#goalIn').value || 0)); $('#modal').hidden = true; pulseSig = ''; renderPulse(); };
+  };
+  const svg = el.querySelector('svg'); if (!svg) return;
+  const tip = $('#plTip'), cross = $('#plCross');
+  const move = e => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
+    const i = Math.max(0, Math.min(nDays - 1, Math.round((px - pl) / ((W - pl - pr) / Math.max(1, nDays - 1)))));
+    cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.style.display = '';
+    tip.hidden = false; tip.innerHTML = `<b>${dl(days[i].t)}</b><div>${t('plsDaily')}: ${fmtV(days[i].v)}${priced && days[i].c ? ` · ${fmtC(days[i].c)} ${t('casesWord')}` : ''}</div><div>${t('plsRunning')}: ${fmtV(cum[i])}</div>`;
+    const lx = X(i) / W * r.width; tip.style.left = Math.max(70, Math.min(r.width - 70, lx)) + 'px';
+  };
+  const out = () => { tip.hidden = true; cross.style.display = 'none'; };
+  svg.addEventListener('pointermove', move); svg.addEventListener('pointerdown', move); svg.addEventListener('pointerleave', out);
+}
+
+/* ---------- visit feedback (5 stars). 3 or less = priority (red, pulsing) until a boss acts; every boss step posts to team chat */
+const FB_STEPS = ['call', 'visit', 'driver'];
+const fbItems = () => state.visits.filter(v => BYID[v.store_id] && actOf(v)?.rating).map(v => ({ v, m: actOf(v) })).sort((a, b) => b.v.created_at.localeCompare(a.v.created_at));
+const fbOpen = () => fbItems().filter(x => x.m.rating <= 3 && !(x.m.fbSteps || []).length && x.m.fbStatus !== 'done');
+async function postChat(body, extra) {
+  const at = new Date().toISOString(), id = 'chat:' + at + ':' + uid().slice(0, 6);
+  await api.saveMeta(id, Object.assign({ chat: true, body: body.slice(0, 500), rep: state.user.name || '—', rep_id: state.user.id, at }, extra || {}));
+  renderChat();
+}
+async function fbAct(step, vid) {
+  const v = state.visits.find(x => x.id === vid); if (!v || !canAdmin()) return;
+  const m = actOf(v) || {}, s = BYID[v.store_id];
+  if (step === 'done') { await api.saveMeta('order:' + vid, { fbStatus: 'done' }); renderAdmin(); return; }
+  if ((m.fbSteps || []).some(x => x.k === step)) return;
+  const steps = (m.fbSteps || []).concat([{ k: step, by: state.user.name || '—', id: state.user.id, at: new Date().toISOString() }]);
+  await api.saveMeta('order:' + vid, { fbSteps: steps, fbStatus: 'acted' });
+  await postChat(t('fbChat_' + step, { s: s.n, c: s.c, r: v.rep_name || '—' }), { fb: true, fbStars: m.rating, fbStore: s.id, fbStep: step, fbFor: v.rep_id || '', fbText: m.fb || '' });
+  SFX.play(myRole() ? 'chat-' + myRole() : 'chat');
+  toast(t('fbStepSaved')); renderAdmin();
+}
+function renderFeedback(V) {
+  const el = $('#fbCard'); if (!el) return;
+  const all = fbItems(), inP = all.filter(x => inPeriod(x.v)), open = fbOpen();
+  const avg = inP.length ? inP.reduce((a, x) => a + x.m.rating, 0) / inP.length : 0;
+  const dist = [5, 4, 3, 2, 1].map(n => [n, inP.filter(x => x.m.rating === n).length]);
+  const openIds = new Set(open.map(x => x.v.id));
+  const list = open.concat(inP.filter(x => !openIds.has(x.v.id))).slice(0, 60);
+  const stepTxt = st => `${t('fbStep_' + st.k)} · ${nameHtml(st.by, false, st.id)} · ${ago(st.at)}`;
+  el.innerHTML = `<div class="card-h"><h2>${ICON.star}<span>${t('fbTitle')}</span>${open.length ? `<span class="badge winback pulse-badge">${open.length} ${t('fbPriority')}</span>` : ''}</h2></div>
+    <p class="hint" style="margin-top:-4px">${t('fbLede')}</p>
+    ${inP.length ? `<div class="fb-sum"><div class="fb-avg"><b class="num">${avg.toFixed(1)}</b><span class="stars-sm ${avg <= 3 ? 'low' : 'high'}">${'★'.repeat(Math.round(avg))}<i>${'★'.repeat(5 - Math.round(avg))}</i></span><small>${t('fbCount', { n: inP.length })}</small></div>
+      <div class="fb-dist">${dist.map(([n, c]) => `<div><span>${n}★</span><i><i class="${n <= 3 ? 'low' : 'high'}" style="--w:${inP.length ? c / inP.length * 100 : 0}%"></i></i><b>${c}</b></div>`).join('')}</div></div>` : ''}
+    <div class="fb-list">${list.length ? list.map(({ v, m }) => { const s = BYID[v.store_id], low = m.rating <= 3, pri = openIds.has(v.id), done = m.fbSteps || [], mm = state.meta[s.id] || {};
+      return `<div class="fb-item ${low ? 'low' : 'high'}${pri ? ' pri' : ''}">
+        <div class="fb-top"><span class="stars-sm ${low ? 'low' : 'high'}">${'★'.repeat(m.rating)}<i>${'★'.repeat(5 - m.rating)}</i></span>${pri ? `<span class="badge winback">${t('fbPriorityOne')}</span>` : low && done.length ? `<span class="badge">${t('fbHandled')}</span>` : ''}<span class="muted" style="margin-left:auto">${ago(v.created_at)}</span></div>
+        <div class="fb-store" data-open="${s.id}"><b>${esc(s.n)}</b><span class="muted">${esc(fullAddr(s))}</span></div>
+        <div class="fb-by">${nameHtml(v.rep_name, true, v.rep_id)} · <span class="kbadge k-${kindOf(v)}">${esc(outcomeLabel(v))}</span>${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('casesWord') : ''}</div>
+        ${m.fb ? `<div class="fb-quote">“${esc(m.fb)}”</div>` : `<div class="muted" style="font-size:12.5px">${t('fbNoText')}</div>`}
+        ${done.length ? `<div class="fb-steps">${done.map(st => `<div>${ICON.check}<span>${stepTxt(st)}</span></div>`).join('')}</div>` : ''}
+        ${low && canAdmin() ? `<div class="btn-row fb-acts">${FB_STEPS.map(k => done.some(x => x.k === k) ? '' : `<button type="button" class="btn sm" data-fb="${k}" data-v="${v.id}">${ICON[{ call: 'phone', visit: 'nav', driver: 'check' }[k]]}${t('fbStep_' + k)}</button>`).join('')}${mm.phone ? `<a class="btn sm ghost" href="${telHref(mm.phone)}">${ICON.phone}${esc(mm.phone)}</a>` : ''}</div>` : ''}
+      </div>`; }).join('') : `<div class="empty-st">${t('fbEmpty')}</div>`}</div>`;
+}
+
+/* ---------- admin $$$ sales: every sale logged in the app, by store, product, team member or day */
+const slState = { by: 'store', q: '' };
+function salesLines(V) {   // one line per product per sale
+  const out = [];
+  V.forEach(v => { const m = actOf(v); if (!m || !m.items || kindOf(v) !== 'sale') return;
+    for (const [p, n] of Object.entries(m.items)) if (n > 0) { const pr = priceOf(p); out.push({ v, s: BYID[v.store_id], p, n, pr, amt: pr == null ? null : n * pr }); } });
+  return out;
+}
+function renderSales(V) {
+  const el = $('#salesCard'); if (!el) return;
+  const L = salesLines(V), q = slState.q.toLowerCase();
+  const keyOf = { store: x => x.s.id, product: x => x.p, rep: x => x.v.rep_id || x.v.rep_name, day: x => new Date(x.v.created_at).toLocaleDateString('en-CA') }[slState.by];
+  const G = {};
+  L.forEach(x => { const k = keyOf(x), g = G[k] || (G[k] = { k, x, cases: 0, amt: 0, priced: true, orders: new Set(), prods: {}, last: x.v.created_at });
+    g.cases += x.n; if (x.amt == null) g.priced = false; else g.amt += x.amt; g.orders.add(x.v.id); g.prods[x.p] = (g.prods[x.p] || 0) + x.n; if (x.v.created_at > g.last) g.last = x.v.created_at; });
+  let rows = Object.values(G);
+  const label = g => slState.by === 'store' ? `<b>${esc(g.x.s.n)}</b><small>${esc(g.x.s.c)} · ${esc((COUNTIES.find(c => c.k === g.x.s.k) || {}).n || '')}${chainOf(g.x.s).name ? ' · ' + esc(chainOf(g.x.s).name) : ''}</small>`
+    : slState.by === 'product' ? `<b>${esc(skuName(g.k))}</b><small>${esc(skuPack(g.k))}${priceOf(g.k) != null ? ' · ' + fmtMoney2(priceOf(g.k)) + ' / ' + t('caseWord') : ''}</small>`
+    : slState.by === 'rep' ? `<b>${nameHtml(g.x.v.rep_name, true, g.x.v.rep_id)}</b>`
+    : `<b>${new Date(g.k + 'T12:00:00').toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</b>`;
+  const txt = g => slState.by === 'store' ? g.x.s.n + ' ' + g.x.s.c : slState.by === 'product' ? g.k : slState.by === 'rep' ? (g.x.v.rep_name || '') : g.k;
+  if (q) rows = rows.filter(g => (txt(g) + ' ' + Object.keys(g.prods).join(' ')).toLowerCase().includes(q));
+  rows.sort(slState.by === 'day' ? (a, b) => b.k.localeCompare(a.k) : (a, b) => (b.amt - a.amt) || (b.cases - a.cases));
+  const totC = L.reduce((a, x) => a + x.n, 0), totA = L.reduce((a, x) => a + (x.amt || 0), 0), allP = L.every(x => x.amt != null), orders = new Set(L.map(x => x.v.id)).size, stores = new Set(L.map(x => x.s.id)).size;
+  const max = Math.max(1, ...rows.map(g => slState.by === 'product' || !totA ? g.cases : g.amt));
+  const tabs = [['store', t('slStore')], ['product', t('slProduct')], ['rep', t('wkRep')], ['day', t('slDay')]];
+  el.innerHTML = `<div class="card-h"><h2>${ICON.money}<span>${t('slTitle')}</span></h2><div class="btn-row" style="margin:0"><button type="button" class="btn sm" id="slCsv">${ICON.copy}${t('ctExport')}</button></div></div>
+    <p class="hint" style="margin-top:-4px">${t('slLede')}</p>
+    <div class="sl-kpis"><div><b class="num">${totA ? fmtMoney2(totA) + (allP ? '' : '+') : '—'}</b><span>${t('slTotal')}${!allP && L.length ? ' · ' + t('admNoPrice') : ''}</span></div><div><b class="num">${fmtC(totC)}</b><span>${t('wkCases')}</span></div><div><b class="num">${orders}</b><span>${t('slOrders')}</span></div><div><b class="num">${stores}</b><span>${t('slStores')}</span></div><div><b class="num">${orders ? (totA ? fmtMoney2(totA / orders) : fmtN(totC / orders, 1) + ' ' + t('casesWord')) : '—'}</b><span>${t('slAvg')}</span></div></div>
+    <div class="sl-tools"><div class="mini-seg sl-seg">${tabs.map(([k, l]) => `<button type="button" data-slby="${k}" class="${slState.by === k ? 'on' : ''}">${esc(l)}</button>`).join('')}</div><input type="search" id="slSearch" placeholder="${t('slSearch')}" value="${esc(slState.q)}" autocomplete="off"></div>
+    ${rows.length ? `<div class="sl-list">${rows.map(g => { const w = (slState.by === 'product' || !totA ? g.cases : g.amt) / max * 100; return `<details class="sl-row"><summary${slState.by === 'store' ? ` data-x="${g.k}"` : ''}><span class="sl-l">${label(g)}<i class="sl-bar"><i style="width:${w}%"></i></i></span><span class="sl-r"><b>${g.amt ? fmtMoney2(g.amt) + (g.priced ? '' : '+') : '—'}</b><small>${fmtC(g.cases)} ${t('casesWord')} · ${g.orders.size} ${t('slOrdersShort')}</small></span></summary>
+      <div class="sl-det">${slState.by === 'product' ? '' : `<div class="pick-chips">${Object.entries(g.prods).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<span class="chip sm"><b>${fmtC(n)}</b>&nbsp;${esc(skuName(p))}${priceOf(p) != null ? ' · ' + fmtMoney2(n * priceOf(p)) : ''}</span>`).join('')}</div>`}
+        ${L.filter(x => keyOf(x) === g.k).slice(0, 30).map(x => `<div class="adm-line" data-open="${x.s.id}"><span><b>${slState.by === 'store' ? esc(skuName(x.p)) : esc(x.s.n)}</b><small>${slState.by === 'store' ? '' : esc(skuName(x.p)) + ' · '}${fmtC(x.n)} ${t('casesWord')}${x.amt != null ? ' · ' + fmtMoney2(x.amt) : ''}</small></span><span class="muted">${nameHtml(x.v.rep_name, false, x.v.rep_id)}<small>${new Date(x.v.created_at).toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric' })}</small></span></div>`).join('')}</div></details>`; }).join('')}</div>`
+      : `<div class="empty-st">${L.length ? t('ctNoMatch') : t('slEmpty')}</div>`}`;
+  $('#slCsv').onclick = () => {
+    const head = ['Date', 'Team member', 'Store', 'Chain', 'Address', 'City', 'County', 'Product', 'Pack', 'Cases', 'Price per case', 'Amount'];
+    const rws = L.map(x => [new Date(x.v.created_at).toLocaleDateString('en-CA'), x.v.rep_name || '', x.s.n, chainOf(x.s).name || '', x.s.a, x.s.c, (COUNTIES.find(c => c.k === x.s.k) || {}).n || '', skuName(x.p), skuPack(x.p), x.n, x.pr == null ? '' : x.pr.toFixed(2), x.amt == null ? '' : x.amt.toFixed(2)]);
+    const cell = x => { const v = String(x ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    downloadFile(`El Cejas sales ${todayStr()}.csv`, '﻿' + [head, ...rws].map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
+  };
+  $('#slSearch').oninput = e => { slState.q = e.target.value; const pos = e.target.selectionStart; renderSales(V); const n = $('#slSearch'); n.focus(); try { n.setSelectionRange(pos, pos); } catch {} };
+  el.onclick = e => { const b = e.target.closest('[data-slby]'); if (b) { slState.by = b.dataset.slby; renderSales(V); } };
+}
+
+function renderExpired(V) {
+  const rows = V.filter(v => actOf(v)?.expired && Object.keys(actOf(v).expired).length);
+  const byP = {}, byS = {}, byR = {};
+  rows.forEach(v => { const m = actOf(v), ev = expValue(m), s = BYID[v.store_id];
+    for (const [p, n] of Object.entries(m.expired)) { const r = byP[p] || (byP[p] = { c: 0, i: 0, val: 0, priced: true }); m.expUnit === 'item' ? r.i += n : r.c += n;
+      const one = expValue({ expired: { [p]: n }, expUnit: m.expUnit }); r.val += one.val; if (!one.priced) r.priced = false; }
+    const sr = byS[s.id] || (byS[s.id] = { s, val: 0, u: 0, last: v }); sr.val += ev.val; sr.u += ev.units;
+    const rk = v.rep_id || v.rep_name, rr = byR[rk] || (byR[rk] = { n: v.rep_name, id: v.rep_id, val: 0, u: 0, k: 0 }); rr.val += ev.val; rr.u += ev.units; rr.k++; });
+  const tot = Object.values(byP).reduce((a, r) => a + r.val, 0);
+  $('#expCard').innerHTML = `<div class="card-h"><h2>${ICON.trash}<span>${t('exTitle')}</span></h2>${tot ? `<span class="badge winback">−${fmtMoney2(tot)}</span>` : ''}</div>
+    <p class="hint" style="margin-top:-4px">${t('exLede')}</p>
+    ${rows.length ? `<div class="adm-table"><div class="at-tr at-th"><span>${t('product')}</span><span>${t('exCases')}</span><span>${t('exItems')}</span><span>${t('exLoss')}</span></div>
+      ${Object.entries(byP).sort((a, b) => b[1].val - a[1].val || (b[1].c - a[1].c)).map(([p, r]) => `<div class="at-tr"><span>${esc(skuName(p))}<small>${esc(skuPack(p))}</small></span><span>${r.c ? fmtC(r.c) : '—'}</span><span>${r.i ? fmtC(r.i) : '—'}</span><span class="neg">${r.val ? '−' + fmtMoney2(r.val) : ''}${!r.priced ? `<small>${t('admNoPrice')}</small>` : ''}</span></div>`).join('')}</div>
+      <div class="grid2 adm-sub"><div><div class="sku-group">${t('exByStore')}</div>${Object.values(byS).sort((a, b) => b.val - a.val || b.u - a.u).slice(0, 10).map(r => `<div class="adm-line" data-open="${r.s.id}"><span><b>${esc(r.s.n)}</b><small>${esc(r.s.c)} · ${ago(r.last.created_at)}</small></span><span class="neg">${r.val ? '−' + fmtMoney2(r.val) : fmtC(r.u)}</span></div>`).join('')}</div>
+        <div><div class="sku-group">${t('exByRep')}</div>${Object.values(byR).sort((a, b) => b.u - a.u).map(r => `<div class="adm-line"><span>${nameHtml(r.n, false, r.id)}<small>${t('exReports', { n: r.k })}</small></span><span class="neg">${r.val ? '−' + fmtMoney2(r.val) : fmtC(r.u)}</span></div>`).join('')}</div></div>
+      <div class="sku-group">${t('exLog')}</div>${rows.slice(0, 40).map(v => `<div class="adm-line" data-open="${v.store_id}"><span><b>${esc(BYID[v.store_id].n)}</b><small>${actDetail(v)}</small></span><span class="muted">${nameHtml(v.rep_name, false, v.rep_id)}<small>${ago(v.created_at)}</small></span></div>`).join('')}`
+      : `<div class="empty-st">${t('exEmpty')}</div>`}`;
+}
+function renderPlacements(pl) {
+  $('#placeCard').innerHTML = `<div class="card-h"><h2>${ICON.plus}<span>${t('plTitle')}</span></h2><span class="badge ok">${pl.length}</span></div>
+    <p class="hint" style="margin-top:-4px">${t('plLede')}</p>
+    ${pl.length ? pl.slice(0, 40).map(x => `<div class="adm-line" data-open="${x.s.id}"><span><b>${esc(skuName(x.p))}</b><small>${esc(x.s.n)}, ${esc(x.s.c)} · ${fmtC(x.n)} ${t('casesWord')}${x.swap ? ' · ' + t('kSwap') : ''}</small></span><span class="muted">${nameHtml(x.v.rep_name, false, x.v.rep_id)}<small>${ago(x.v.created_at)}</small></span></div>`).join('') : `<div class="empty-st">${t('plEmpty')}</div>`}`;
+}
+function renderChecks(V) {
+  const rows = V.filter(v => ['checkin', 'lead'].includes(kindOf(v)));
+  $('#checkCard').innerHTML = `<div class="card-h"><h2>${ICON.check}<span>${t('chTitle')}</span></h2><span class="badge">${rows.length}</span></div>
+    <p class="hint" style="margin-top:-4px">${t('chLede')}</p>
+    ${rows.length ? rows.slice(0, 40).map(v => { const m = actOf(v) || {}; return `<div class="adm-line" data-open="${v.store_id}"><span><b>${esc(BYID[v.store_id].n)}</b><small><span class="kbadge k-${kindOf(v)}">${esc(outcomeLabel(v))}</span>${m.stock ? ' · ' + t('wStock') + ': <b class="stk-' + m.stock + '">' + t('stock_' + m.stock) + '</b>' : ''}${noteText(v) ? ' · “' + esc(noteText(v)) + '”' : ''}</small></span><span class="muted">${nameHtml(v.rep_name, false, v.rep_id)}<small>${ago(v.created_at)}</small></span></div>`; }).join('') : `<div class="empty-st">${t('chEmpty')}</div>`}`;
+}
+function renderPacks() {
+  const el = $('#packsCard'); if (!el) return;
+  if (document.activeElement && el.contains(document.activeElement)) return;
+  el.innerHTML = `<details><summary class="card-h" style="cursor:pointer"><h2>${t('pkTitle')}</h2><span class="muted">${t('pkOpen')}</span></summary>
+    <p class="hint">${t('pkLede')}</p>
+    <div class="pk-grid">${PRODUCTS.map(([p]) => `<label class="pk-row"><span>${esc(skuName(p))}<small>${esc(skuPack(p))}${priceOf(p) != null ? ' · ' + fmtMoney2(priceOf(p)) + ' / ' + t('caseWord') : ''}</small></span><input type="number" min="1" step="1" inputmode="numeric" data-pack="${esc(p)}" value="${packOf(p) || ''}" placeholder="?"></label>`).join('')}</div></details>`;
+}
+
+/* ---------- team workflow log: every visit with its products, filterable by rep, type and period (boss view) */
+const wkState = { per: '7', rep: 'all', kind: 'all' };
+const KIND_LIST = ['sale', 'swap', 'checkin', 'lead', 'unsure', 'nosale', 'closed'];
+function workRows() {
+  const since = wkState.per === 'all' ? 0 : wkState.per === 'today' ? new Date(new Date().toDateString()).getTime() : Date.now() - +wkState.per * DAY;
+  return state.visits.filter(v => new Date(v.created_at).getTime() >= since && BYID[v.store_id])
+    .filter(v => wkState.rep === 'all' || (v.rep_id || v.rep_name) === wkState.rep)
+    .filter(v => wkState.kind === 'all' || kindOf(v) === wkState.kind || (wkState.kind === 'closed' && kindOf(v) === 'recheck') || (wkState.kind === 'expired' && actOf(v)?.expired))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+function renderWork() {
+  const card = $('#workCard'); if (!card) return;
+  if (card.dataset.ready !== state.lang) {
+    card.dataset.ready = state.lang;
+    card.innerHTML = `<div class="card-h"><h2>${ICON.route || ICON.nav}<span>${t('wkTitle')}</span></h2><div class="btn-row" style="margin:0"><span class="muted" id="onlineTxt" style="align-self:center"></span><button type="button" class="btn sm" id="wkCsv">${ICON.copy}${t('ctExport')}</button></div></div>
+      <p class="hint" style="margin-top:-4px">${t('wkLede')}</p>
+      <div class="chips scroller" id="wkRep"></div><div class="chips scroller" id="wkKind" style="margin-top:6px"></div>
+      <div class="wk-sum" id="wkSum"></div><div class="wk-prod" id="wkProd"></div><div class="rows" id="feed"></div>`;
+    ['#wkRep', '#wkKind'].forEach(x => enhanceScroller($(x)));
+    $('#wkCsv').onclick = exportWorkCsv;
+    card.onclick = e => { const c = e.target.closest('[data-wk]'); if (c) { wkState[c.dataset.wk] = c.dataset.val; renderWork(); } };
+  }
+  const reps = {}; state.visits.forEach(v => { const k = v.rep_id || v.rep_name; if (!reps[k]) reps[k] = { n: v.rep_name || '—', id: v.rep_id }; });
+  const chip = (g, val, label) => `<button type="button" class="chip${wkState[g] === val ? ' on' : ''}" data-wk="${g}" data-val="${esc(val)}">${label}</button>`;
+  $('#wkRep').innerHTML = chip('rep', 'all', t('wkEveryone')) + Object.entries(reps).map(([k, r]) => chip('rep', k, nameHtml(r.n, false, r.id))).join('');
+  const KL = { sale: 'kSale', swap: 'kSwap', checkin: 'kCheckin', lead: 'kLead', unsure: 'kUnsureShort', nosale: 'kNoSale', closed: 'kClosed' };
+  $('#wkKind').innerHTML = chip('kind', 'all', t('wkAllTypes')) + KIND_LIST.map(k => chip('kind', k, esc(t(KL[k])))).join('') + chip('kind', 'expired', esc(t('exShort')));
+  const rows = workRows();
+  // per-rep summary
+  const sum = {}; const prod = {};
+  rows.forEach(v => {
+    const k = v.rep_id || v.rep_name, r = sum[k] || (sum[k] = { n: v.rep_name || '—', id: v.rep_id, visits: 0, cases: 0, sale: 0, swap: 0, checkin: 0, lead: 0, unsure: 0 });
+    r.visits++; const kd = kindOf(v); if (r[kd] != null) r[kd]++;
+    const m = actOf(v); if (m?.items) for (const [p, n] of Object.entries(m.items)) { r.cases += n; prod[p] = (prod[p] || 0) + n; }
+    if (m?.swapIn) for (const [p, n] of Object.entries(m.swapIn)) prod[p] = (prod[p] || 0);
+  });
+  const S = Object.values(sum).sort((a, b) => b.visits - a.visits);
+  $('#wkSum').innerHTML = S.length ? `<div class="wk-table"><div class="wk-tr wk-th"><span>${t('wkRep')}</span><span>${t('wkVisits')}</span><span>${t('wkCases')}</span><span>${t('kSale')}</span><span>${t('kSwap')}</span><span>${t('kCheckin')}</span><span>${t('kLead')}</span><span>${t('kUnsureShort')}</span></div>${S.map(r => `<div class="wk-tr"><span>${nameHtml(r.n, false, r.id)}</span><span>${r.visits}</span><span><b>${fmtC(r.cases)}</b></span><span>${r.sale}</span><span>${r.swap}</span><span>${r.checkin}</span><span>${r.lead}</span><span class="${r.unsure ? 'hot' : ''}">${r.unsure}</span></div>`).join('')}</div>` : '';
+  const P = Object.entries(prod).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  $('#wkProd').innerHTML = P.length ? `<div class="sku-group">${t('wkBrought')}</div><div class="pick-chips">${P.map(([p, n]) => `<span class="chip sm"><b>${fmtC(n)}</b>&nbsp;${esc(skuName(p))}</span>`).join('')}</div>` : '';
+  const clears = wkState.kind === 'all' && wkState.rep === 'all' ? (state.settings.actClearLog || []).map(c => ({ clear: true, created_at: c.at, rep_name: c.by, rep_id: c.id })) : [];
+  const feed = rows.concat(clears).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 150);
+  $('#feed').innerHTML = feed.length ? feed.map(v => {
+    if (v.clear) return `<div class="feed-row clear-row"><span class="av${avClass(v.rep_name, v.rep_id)}">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div>${nameHtml(v.rep_name, false, v.rep_id)} · ${t('actClearedBy')}<div class="muted">${t('actClearedNote')}</div></div><span class="muted">${ago(v.created_at)}</span></div>`;
+    const s = BYID[v.store_id], kd = kindOf(v), det = actDetail(v), m = actOf(v);
+    return `<div class="feed-row wk-${kd}" data-open="${s.id}" style="cursor:pointer"><span class="av${avClass(v.rep_name, v.rep_id)}">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div><b>${nameHtml(v.rep_name, true, v.rep_id)}</b> <span class="kbadge k-${kd}">${esc(outcomeLabel(v))}</span>${v.cases ? ' · <b>' + fmtC(v.cases) + ' ' + t('casesWord') + '</b>' : ''}${kd === 'unsure' && m?.status && m.status !== 'open' ? ` <span class="badge ${m.status === 'won' ? 'ok' : ''}">${t('uqS_' + m.status)}</span>` : ''}
+      <div class="muted">${esc(s.n)}, ${esc(s.c)}</div>${det ? `<div class="wk-det">${det}</div>` : ''}${noteText(v) ? `<div class="muted">“${esc(noteText(v))}”</div>` : ''}</div><span class="muted">${ago(v.created_at)}</span></div>`;
+  }).join('') : `<div class="empty-st">${t('noActivity')}</div>`;
+  const ot = $('#onlineTxt'); if (ot) ot.textContent = state.sync === 'live' ? t('online', { n: state.online }) : '';
+}
+function exportWorkCsv() {
+  const L = state.lang; state.lang = 'en';
+  const head = ['Date', 'Time', 'Team member', 'Type', 'Store', 'Chain', 'Address', 'City', 'County', 'Cases sold', 'Products brought in', 'Products taken out (swap)', 'Products brought in (swap)', 'Expired', 'Expired unit', 'Value loss', 'Shelf stock', 'Not sure reasons', 'Interested in', 'Contact', 'Sample left', 'Not sure status', 'Handled by', 'Stars', 'Feedback', 'Boss follow-up', 'Note'];
+  const rows = workRows().map(v => {
+    const s = BYID[v.store_id], m = actOf(v) || {}, d = new Date(v.created_at);
+    return [d.toLocaleDateString('en-CA'), d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }), v.rep_name || '', outcomeLabel(v), s.n, chainOf(s).name || '', s.a, s.c, (COUNTIES.find(c => c.k === s.k) || {}).n || '', v.cases || '',
+      itemsTxt(m.items).replace(/×/g, 'x'), itemsTxt(m.swapOut).replace(/×/g, 'x'), itemsTxt(m.swapIn).replace(/×/g, 'x'), itemsTxt(m.expired).replace(/×/g, 'x'), m.expired ? (m.expUnit === 'item' ? 'items' : 'cases') : '', m.expired && expValue(m).val ? expValue(m).val.toFixed(2) : '', m.stock ? t('stock_' + m.stock) : '', (m.reasons || []).map(r => t('why_' + r)).join('; '), (m.interest || []).map(skuName).join('; '),
+      m.contact ? [m.contact.name, m.contact.phone].filter(Boolean).join(' ') : '', m.sample ? 'Yes' : '', kindOf(v) === 'unsure' ? t('uqS_' + (m.status || 'open')) : '', m.resolved ? m.resolved.by + (m.resolved.note ? ': ' + m.resolved.note : '') : m.claim ? m.claim.by : '', m.rating || '', m.fb || '', (m.fbSteps || []).map(st => t('fbStep_' + st.k) + ' (' + st.by + ')').join('; '), noteText(v)];
+  });
+  state.lang = L;
+  const cell = x => { const v = String(x ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  downloadFile(`El Cejas team workflow ${todayStr()}.csv`, '﻿' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
+}
+
+/* ---------- store contacts directory (Team tab). Stored on each store's meta row: no schema change. */
+const CT_ROLES = ['owner', 'manager', 'buyer', 'other'], CT_TIMES = ['morning', 'midday', 'afternoon', 'evening'];
+const ctState = { q: '', f: 'all' };
+const hasContact = m => !!(m && (m.buyer || m.phone || m.email));
+const todayStr = () => new Date().toLocaleDateString('en-CA');
+const telHref = p => 'tel:' + String(p || '').replace(/[^\d+]/g, '');
+const smsHref = p => 'sms:' + String(p || '').replace(/[^\d+]/g, '');
+function fmtPhone(p) {
+  const d = String(p || '').replace(/\D/g, '');
+  if (d.length === 10) return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
+  if (d.length === 11 && d[0] === '1') return `(${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7)}`;
+  return String(p || '').trim();
+}
+function followState(m) {
+  if (!m || !m.follow) return { k: 'none', l: '' };
+  const td = todayStr(), dt = new Date(m.follow + 'T12:00:00');
+  if (m.follow < td) return { k: 'late', l: t('ctLate', { d: fmtDate(dt) }) };
+  if (m.follow === td) return { k: 'due', l: t('ctToday') };
+  return { k: 'soon', l: t('ctOn', { d: fmtDate(dt) }) };
+}
+function lastOrderOf(id) { for (const v of visitsFor(id)) { const o = orderOf(v); if (o) return { v, o }; } return null; }
+function swapLine(s) {
+  const active = new Set(s.p.filter(p => p[1] > 0).map(p => p[0]));
+  const slow = s.p.filter(p => p[2] > 0 && p[1] <= 0).sort((a, b) => b[2] - a[2]).slice(0, 2).map(p => p[0]);
+  const best = TOP_PRODUCTS.filter(p => !active.has(p) && !slow.includes(p)).slice(0, 2);
+  if (slow.length && best.length) return t('ctSwap', { a: slow.join(', '), b: best.join(', ') });
+  if (best.length) return t('ctTry', { b: best.join(', ') });
+  return '';
+}
+function contactInsight(s) {
+  const hist = visitsFor(s.id), v = hist[0], lo = lastOrderOf(s.id), out = [];
+  out.push(v ? `<b>${t('ctLastVisit')}:</b> ${esc(outcomeLabel(v))} · ${ago(v.created_at)} · ${nameHtml(v.rep_name, false, v.rep_id)}${noteText(v) ? ` · “${esc(noteText(v))}”` : ''}` : `<b>${t('ctLastVisit')}:</b> ${t('never')}`);
+  if (lo) out.push(`<b>${t('ctLastOrder')}:</b> ${Object.entries(lo.o.items).map(([k, n]) => esc(n + ' × ' + skuName(k))).join(', ')} · ${ago(lo.v.created_at)}`);
+  const top = topProducts(s, 3); if (top.length) out.push(`<b>${t('ctBuys')}:</b> ${esc(top.join(', '))} · ${fmtC(s.y)} ${t('ctCases2026')}`);
+  const sw = swapLine(s); if (sw) out.push(`<b>${t('ctSwapT')}:</b> ${esc(sw)}`);
+  const pl = pitchLine(s); if (pl) out.push(`<b>${t('ctOffer')}:</b> ${esc(pl.replace(/^[^:]+:\s*/, ''))}`);
+  out.push(`<b>${t('ctGoal')}:</b> ${esc(improveLine(s))}`);
+  return out.map(x => `<div>${x}</div>`).join('');
+}
+function contactFormHtml(m) {
+  m = m || {};
+  return `<div class="ct-form">
+    <div class="ct-grid">
+      <label class="fld">${t('ctName')}<input type="text" data-c="buyer" maxlength="80" value="${esc(m.buyer || '')}" autocomplete="off"></label>
+      <label class="fld">${t('ctRole')}<select data-c="ctRole">${CT_ROLES.map(r => `<option value="${r}"${(m.ctRole || 'buyer') === r ? ' selected' : ''}>${t('ctRole_' + r)}</option>`).join('')}</select></label>
+      <label class="fld">${t('phone')}<input type="tel" data-c="phone" maxlength="30" value="${esc(m.phone || '')}" autocomplete="off" inputmode="tel"></label>
+      <label class="fld">${t('ctEmail')}<input type="email" data-c="email" maxlength="80" value="${esc(m.email || '')}" autocomplete="off"></label>
+      <label class="fld">${t('ctBest')}<select data-c="best"><option value="">—</option>${CT_TIMES.map(r => `<option value="${r}"${m.best === r ? ' selected' : ''}>${t('ctTime_' + r)}</option>`).join('')}</select></label>
+      <label class="fld">${t('bestDay')}<input type="text" data-c="day" maxlength="60" value="${esc(m.day || '')}" placeholder="${t('ctDayPh')}"></label>
+    </div>
+    <label class="fld">${t('ctFollow')}<input type="date" data-c="follow" value="${esc(m.follow || '')}"></label>
+    <div class="ct-quick">${[[3, 'ct3d'], [7, 'ct1w'], [14, 'ct2w'], [30, 'ct1m']].map(([d, k]) => `<button type="button" class="chip" data-ctplus="${d}">${t(k)}</button>`).join('')}<button type="button" class="chip" data-ctplus="0">${t('ctNoDate')}</button></div>
+    <label class="fld">${t('ctNeeds')}<textarea data-c="needs" maxlength="1000" placeholder="${t('ctNeedsPh')}">${esc(m.needs || '')}</textarea></label>
+    <label class="fld">${t('note')}<textarea data-c="note" maxlength="1000">${esc(m.note || '')}</textarea></label>
+  </div>`;
+}
+function bindContactForm(root) {
+  root.querySelectorAll('[data-ctplus]').forEach(b => b.onclick = () => {
+    const d = +b.dataset.ctplus, inp = root.querySelector('[data-c="follow"]');
+    inp.value = d ? new Date(Date.now() + d * DAY).toLocaleDateString('en-CA') : '';
+  });
+}
+async function saveContactFrom(id, root) {
+  const v = {}; root.querySelectorAll('[data-c]').forEach(el => { v[el.dataset.c] = el.value.trim(); });
+  v.phone = fmtPhone(v.phone);
+  if (!v.buyer && !v.phone && !v.email && !v.needs && !v.note) { toast(t('ctNeedOne')); return false; }
+  const prev = state.meta[id] || {};
+  Object.assign(v, { ctBy: state.user.name || '—', ctById: state.user.id, ctAt: new Date().toISOString() });
+  if (!prev.ctFirstAt) Object.assign(v, { ctFirstAt: v.ctAt, ctFirstBy: v.ctBy, ctFirstById: v.ctById });
+  await api.saveMeta(id, v);
+  bump(); toast(t('ctSaved'));
+  return true;
+}
+function contactModal(id) {
+  let sel = id || null;
+  const draw = () => {
+    const s = sel && BYID[sel];
+    $('#modalCard').innerHTML = `<h2>${s ? (hasContact(state.meta[sel]) ? t('ctEdit') : t('ctAdd')) : t('ctAdd')}</h2>
+      ${s ? `<div class="ct-store-pick">${isBig(s) ? logoImg(chainOf(s).name, 'ct-logo') : `<span class="ct-ico">${ICON.store}</span>`}<div><b>${esc(s.n)}</b><div class="muted">${esc(fullAddr(s))}</div></div>${id ? '' : `<button type="button" class="btn sm ghost" id="ctChange">${t('ctChange')}</button>`}</div>${contactFormHtml(state.meta[sel])}`
+        : `<label class="fld">${t('ctPickStore')}<input type="search" id="ctStoreQ" placeholder="${t('ctPickPh')}" autocomplete="off"></label><div class="ct-results" id="ctResults"></div>`}
+      <div class="btn-row" style="margin-top:12px"><button type="button" class="btn ghost" id="ctCancel">${t('cancel')}</button>${s ? `<button type="button" class="btn primary" id="ctSave" style="flex:1">${t('save')}</button>` : ''}</div>`;
+    $('#ctCancel').onclick = () => { $('#modal').hidden = true; };
+    if (s) {
+      bindContactForm($('#modalCard'));
+      if ($('#ctChange')) $('#ctChange').onclick = () => { sel = null; draw(); };
+      $('#ctSave').onclick = async () => { if (await saveContactFrom(sel, $('#modalCard'))) { $('#modal').hidden = true; renderContacts(); if (state.sel === sel && !$('#sheet').hidden) openStore(sel); } };
+    } else {
+      const q = $('#ctStoreQ'), res = $('#ctResults');
+      const list = () => {
+        const w = q.value.trim().toLowerCase();
+        const m = (w ? STORES.filter(x => (x.n + ' ' + x.a + ' ' + x.c).toLowerCase().includes(w)) : VIEW().slice().sort((a, b) => b.y - a.y)).slice(0, 12);
+        res.innerHTML = m.map(x => `<button type="button" class="ct-res" data-pick="${x.id}"><b>${esc(x.n)}</b><span>${esc(x.a)}, ${esc(x.c)}${hasContact(state.meta[x.id]) ? ' · ' + t('ctHas') : ''}</span></button>`).join('') || `<div class="muted">${t('ctNoMatch')}</div>`;
+        res.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { sel = b.dataset.pick; draw(); });
+      };
+      q.oninput = list; list(); setTimeout(() => q.focus(), 50);
+    }
+  };
+  draw(); $('#modal').hidden = false;
+}
+function contactRows() {
+  const td = todayStr(), w = ctState.q.toLowerCase();
+  return STORES.filter(s => hasContact(state.meta[s.id])).filter(s => {
+    const m = state.meta[s.id], f = ctState.f;
+    if (f === 'due' && !(m.follow && m.follow <= td)) return false;
+    if (f === 'week' && !(m.follow && m.follow <= new Date(Date.now() + 7 * DAY).toLocaleDateString('en-CA'))) return false;
+    if (f === 'nofollow' && m.follow) return false;
+    if (COUNTIES.some(c => c.k === f) && s.k !== f) return false;
+    if (w && !([s.n, s.a, s.c, m.buyer, m.phone, m.email, m.needs, m.note, chainOf(s).name].join(' ').toLowerCase().includes(w))) return false;
+    return true;
+  }).sort((a, b) => {
+    const ma = state.meta[a.id], mb = state.meta[b.id];
+    if (!!ma.follow !== !!mb.follow) return ma.follow ? -1 : 1;
+    if (ma.follow && mb.follow && ma.follow !== mb.follow) return ma.follow.localeCompare(mb.follow);
+    return String(mb.ctAt || '').localeCompare(String(ma.ctAt || ''));
+  });
+}
+function renderContacts() {
+  const card = $('#contactsCard'); if (!card) return;
+  if (card.dataset.ready !== state.lang) {
+    card.dataset.ready = state.lang; card.onclick = null;
+    card.innerHTML = `<div class="card-h"><h2>${ICON.phone}<span>${t('ctTitle')}</span></h2><div class="btn-row" style="margin:0"><button type="button" class="btn sm" id="ctCsv">${ICON.copy}${t('ctExport')}</button><button type="button" class="btn sm primary" id="ctAddBtn">+ ${t('ctAdd')}</button></div></div>
+      <p class="hint" style="margin-top:-4px">${t('ctLede')}</p>
+      <div class="ct-kpis" id="ctKpis"></div>
+      <div class="ct-tools"><input type="search" id="ctSearch" placeholder="${t('ctSearch')}" autocomplete="off"><div class="chips scroller" id="ctFilters"></div></div>
+      <div class="ct-list" id="ctList"></div>`;
+    $('#ctSearch').value = ctState.q; enhanceScroller($('#ctFilters'));
+    $('#ctAddBtn').onclick = () => contactModal();
+    $('#ctCsv').onclick = exportContactsCsv;
+    $('#ctSearch').oninput = e => { ctState.q = e.target.value; renderContactList(); };
+    card.onclick = e => {
+      const f = e.target.closest('[data-ctf]'); if (f) { ctState.f = f.dataset.ctf; renderContacts(); return; }
+      const ed = e.target.closest('[data-ctedit]'); if (ed) { contactModal(ed.dataset.ctedit); return; }
+      const op = e.target.closest('[data-ctopen]'); if (op) { openStore(op.dataset.ctopen); return; }
+      const fu = e.target.closest('[data-ctdone]'); if (fu) { followedUp(fu.dataset.ctdone); return; }
+    };
+  }
+  const all = STORES.filter(s => hasContact(state.meta[s.id])), td = todayStr();
+  const due = all.filter(s => state.meta[s.id].follow && state.meta[s.id].follow <= td).length;
+  const wk = all.filter(s => { const f = state.meta[s.id].follow; return f && f > td && f <= new Date(Date.now() + 7 * DAY).toLocaleDateString('en-CA'); }).length;
+  $('#ctKpis').innerHTML = `<div><b class="num">${all.length}</b><span>${t('ctK1')}</span></div><div class="${due ? 'hot' : ''}"><b class="num">${due}</b><span>${t('ctK2')}</span></div><div><b class="num">${wk}</b><span>${t('ctK3')}</span></div><div><b class="num">${all.length}/${STORES.length}</b><span>${t('ctK4')}</span></div>`;
+  const fs = [['all', t('ctAll')], ['due', t('ctFDue') + (due ? ` (${due})` : '')], ['week', t('ctFWeek')], ['nofollow', t('ctFNone')], ...COUNTIES.map(c => [c.k, c.n])];
+  $('#ctFilters').innerHTML = fs.map(([k, l]) => `<button type="button" class="chip${ctState.f === k ? ' on' : ''}" data-ctf="${k}">${esc(l)}</button>`).join('');
+  renderContactList();
+}
+function renderContactList() {
+  const el = $('#ctList'); if (!el) return;
+  const rows = contactRows();
+  el.innerHTML = rows.length ? rows.map(s => {
+    const m = state.meta[s.id], fs = followState(m), cn = (COUNTIES.find(c => c.k === s.k) || {}).n || '';
+    return `<details class="ct-row ${fs.k}">
+      <summary>
+        ${isBig(s) ? logoImg(chainOf(s).name, 'ct-logo') : `<span class="ct-ico">${ICON.store}</span>`}
+        <div class="ct-main"><b>${esc(s.n)}</b><span class="muted">${esc(s.c)} · ${esc(cn)}</span>
+          <span class="ct-who">${m.buyer ? esc(m.buyer) : t('ctNoName')} · ${t('ctRole_' + (m.ctRole || 'buyer'))}${m.best ? ' · ' + t('ctTime_' + m.best) : ''}</span></div>
+        <div class="ct-side">${fs.l ? `<span class="badge ${fs.k === 'soon' ? '' : 'winback'}">${esc(fs.l)}</span>` : ''}${m.phone ? `<a class="ct-call" href="${telHref(m.phone)}" aria-label="${t('ctCall')}">${ICON.phone}</a>` : ''}</div>
+      </summary>
+      <div class="ct-body">
+        <div class="ct-lines">
+          ${m.phone ? `<div>${ICON.phone}<a href="${telHref(m.phone)}">${esc(m.phone)}</a></div>` : ''}
+          ${m.email ? `<div>${ICON.mail}<a href="mailto:${esc(m.email)}">${esc(m.email)}</a></div>` : ''}
+          <div>${ICON.pin}<span>${esc(fullAddr(s))} · ${esc(regName(regionOf(s)))}</span></div>
+          ${m.best || m.day ? `<div>${ICON.clock}<span>${t('ctBest')}: ${[m.best ? t('ctTime_' + m.best) : '', m.day || ''].filter(Boolean).map(esc).join(' · ')}</span></div>` : ''}
+        </div>
+        ${m.needs ? `<div class="ct-needs"><b>${t('ctNeeds')}</b><div>${esc(m.needs)}</div></div>` : ''}
+        ${m.note ? `<div class="ct-note"><b>${t('note')}</b><div>${esc(m.note)}</div></div>` : ''}
+        <div class="ct-insight"><b class="ct-ih">${t('ctInsight')}</b>${contactInsight(s)}</div>
+        <div class="muted ct-by">${t('ctUpdated')} ${nameHtml(m.ctBy || '—', true, m.ctById)} · ${m.ctAt ? ago(m.ctAt) : '—'}${m.lastFu ? ` · ${t('ctLastFu')} ${nameHtml(m.lastFu.by, false, m.lastFu.id)} ${ago(m.lastFu.at)}` : ''}</div>
+        <div class="btn-row">
+          ${m.phone ? `<a class="btn sm primary" href="${telHref(m.phone)}">${ICON.phone}${t('ctCall')}</a><a class="btn sm" href="${smsHref(m.phone)}">${t('ctText')}</a>` : ''}
+          <a class="btn sm" href="${gUrl(s)}" target="_blank" rel="noopener">${ICON.nav}${t('ctDirections')}</a>
+          ${m.follow ? `<button type="button" class="btn sm ok" data-ctdone="${s.id}">${ICON.check}${t('ctDone')}</button>` : ''}
+          <button type="button" class="btn sm" data-ctedit="${s.id}">${t('ctEdit')}</button>
+          <button type="button" class="btn sm ghost" data-ctopen="${s.id}">${t('ctOpen')}</button>
+        </div>
+      </div></details>`;
+  }).join('') : `<div class="empty-st">${STORES.some(s => hasContact(state.meta[s.id])) ? t('ctNoMatch') : t('ctEmpty')}</div>`;
+}
+function followedUp(id) {
+  const m = state.meta[id] || {}, prev = { follow: m.follow || '', lastFu: m.lastFu || null };
+  $('#modalCard').innerHTML = `<h2>${t('ctDoneTitle')}</h2><p class="hint" style="margin-top:-4px">${esc(BYID[id]?.n || '')}</p>
+    <label class="fld">${t('ctDoneNote')}<textarea id="fuNote" maxlength="500" placeholder="${t('ctDonePh')}"></textarea></label>
+    <label class="fld">${t('ctNext')}<input type="date" id="fuNext"></label>
+    <div class="ct-quick">${[[7, 'ct1w'], [14, 'ct2w'], [30, 'ct1m']].map(([d, k]) => `<button type="button" class="chip" data-fu="${d}">${t(k)}</button>`).join('')}</div>
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn ghost" id="fuCancel">${t('cancel')}</button><button type="button" class="btn ok" id="fuGo" style="flex:1">${ICON.check}${t('ctDone')}</button></div>`;
+  $('#modal').hidden = false;
+  $$('[data-fu]').forEach(b => b.onclick = () => { $('#fuNext').value = new Date(Date.now() + b.dataset.fu * DAY).toLocaleDateString('en-CA'); });
+  $('#fuCancel').onclick = () => { $('#modal').hidden = true; };
+  $('#fuGo').onclick = async () => {
+    const note = $('#fuNote').value.trim(), at = new Date().toISOString();
+    const stamp = new Date().toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric' });
+    const needs = note ? `${stamp} · ${state.user.name || '—'}: ${note}` + (m.needs ? '\n' + m.needs : '') : (m.needs || '');
+    await api.saveMeta(id, { follow: $('#fuNext').value || '', lastFu: { at, by: state.user.name || '—', id: state.user.id }, needs: needs.slice(0, 1000) });
+    $('#modal').hidden = true; bump(); renderContacts(); SFX.play('team-complete');
+    toast(t('ctDoneSaved'), { label: t('undo'), fn: async () => { await api.saveMeta(id, Object.assign(prev, { needs: m.needs || '' })); bump(); renderContacts(); } });
+  };
+}
+function exportContactsCsv() {
+  const td = todayStr();
+  const head = ['Store', 'Chain', 'Address', 'City', 'County', 'Region', 'Contact name', 'Role', 'Phone', 'Email', 'Best time', 'Best days', 'Follow-up date', 'Follow-up status', 'What is needed / follow-up', 'Notes', 'Last visit', 'Last visit by', 'Last outcome', 'Last visit note', 'Last order', 'Top products', 'Suggested swap', 'Suggested offer', 'Cases 2026', 'Cases recent', 'Updated by', 'Updated'];
+  const rows = STORES.filter(s => hasContact(state.meta[s.id])).sort((a, b) => (a.k + a.c + a.n).localeCompare(b.k + b.c + b.n)).map(s => {
+    const m = state.meta[s.id], v = visitsFor(s.id)[0], lo = lastOrderOf(s.id), L = state.lang; state.lang = 'en';
+    const r = [s.n, chainOf(s).name || '', s.a, s.c, (COUNTIES.find(c => c.k === s.k) || {}).n || '', regName(regionOf(s)), m.buyer || '', t('ctRole_' + (m.ctRole || 'buyer')), m.phone || '', m.email || '', m.best ? t('ctTime_' + m.best) : '', m.day || '', m.follow || '',
+      !m.follow ? '' : m.follow < td ? 'Overdue' : m.follow === td ? 'Today' : 'Upcoming', m.needs || '', m.note || '',
+      v ? new Date(v.created_at).toLocaleDateString('en-CA') : '', v ? v.rep_name || '' : '', v ? outcomeLabel(v) : '', v ? noteText(v) : '',
+      lo ? Object.entries(lo.o.items).map(([k, n]) => n + ' x ' + skuName(k)).join('; ') : '', topProducts(s, 3).join('; '), swapLine(s), pitchLine(s).replace(/^[^:]+:\s*/, ''), s.y, s.r, m.ctBy || '', m.ctAt ? new Date(m.ctAt).toLocaleString('en-US') : ''];
+    state.lang = L; return r;
+  });
+  const cell = x => { const v = String(x ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  downloadFile(`El Cejas store contacts ${td}.csv`, '﻿' + [head, ...rows].map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
+}
+
 /* ---------- team roles: bosses/admins and dev get a shine on their name; employees stay plain white ---------- */
-const ROLES = { jesse: 'boss', genesis: 'bossb', juan: 'dev' };   // Jesse: vibrant yellow, Genesis: vibrant blue, Juan: red
-const roleOf = n => ROLES[String(n || '').trim().split(/\s+/)[0].toLowerCase()] || '';
+/* Roles are tied to sign-in emails. Jesse: vibrant yellow BOSS, Genesis: vibrant blue BOSS/JEFA, Juan: red DEV.
+   When one of them signs in, their account id is saved in the shared settings so everyone sees their style. */
+const ROLE_EMAILS = { 'jesse@cejasmicheladas.com': 'boss', 'genesis@cejasmicheladas.com': 'bossb', 'eztv209@gmail.com': 'dev' };
+const myRole = () => (sbUser && ROLE_EMAILS[String(sbUser.email || '').toLowerCase()]) || '';
+const roleById = id => (id && (state.settings.roles || {})[id]) || (id && id === state.user.id ? myRole() : '') || '';
+function repIdByName(n) { if (!n) return ''; const roles = state.settings.roles || {}; const v = state.visits.find(x => x.rep_name === n && roles[x.rep_id]); return v ? v.rep_id : ''; }
+const roleOf = (n, id) => roleById(id || repIdByName(n));
 const ROLE_ICON = {
   boss: '<svg viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8Z"/></svg>',
   bossb: '<svg viewBox="0 0 24 24"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5L3 8Z"/></svg>',
   dev: '<svg viewBox="0 0 24 24"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></svg>',
 };
-function nameHtml(n, tag = true) {
-  const r = roleOf(n), safe = esc(n || '—');
+function nameHtml(n, tag = true, id) {
+  const r = roleOf(n, id), safe = esc(n || '—');
   if (!r) return `<span class="nm">${safe}</span>`;
-  return `<span class="nm nm-${r}">${safe}</span>${tag ? `<span class="role-tag role-${r}">${ROLE_ICON[r]}${t(r === 'dev' ? 'roleDev' : 'roleBoss')}</span>` : ''}`;
+  return `<span class="nm nm-${r}">${safe}</span>${tag ? `<span class="role-tag role-${r}">${ROLE_ICON[r]}${t(r === 'dev' ? 'roleDev' : r === 'bossb' ? 'roleBossF' : 'roleBoss')}</span>` : ''}`;
 }
-const avClass = n => { const r = roleOf(n); return r ? ' av-' + r : ''; };
+const canAdmin = () => !!myRole();   // only the signed-in accounts of Jesse, Genesis and Juan
+const avClass = (n, id) => { const r = roleOf(n, id); return r ? ' av-' + r : ''; };
+
+/* ---------- QuickBooks Desktop: analyze a month and build import files ----------
+   Customers.csv + Items.csv -> File > Utilities > Import > Excel Files (Advanced Import)
+   Invoices.iif              -> File > Utilities > Import > IIF Files                     */
+const QB_NAME_MAX = 41, QB_ITEM_MAX = 31;
+function qbCustomerNames() {
+  const out = {}, used = new Set();
+  for (const s of STORES) {
+    let base = s.n.replace(/[:\t\r\n"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, QB_NAME_MAX).trim(), nm = base, i = 2;
+    while (used.has(nm.toLowerCase())) { const suf = ' ' + i++; nm = base.slice(0, QB_NAME_MAX - suf.length).trim() + suf; }
+    used.add(nm.toLowerCase()); out[s.id] = nm;
+  }
+  return out;
+}
+const qbItemName = p => skuName(p).replace(/[:\t"]/g, ' ').slice(0, QB_ITEM_MAX).trim();
+const qbSettings = () => Object.assign({ ar: 'Accounts Receivable', income: 'Sales', next: 1001, terms: 'Net 30', itemType: 'Non-inventory Part' }, state.settings.qb || {});
+function monthList() { const out = [], d = new Date(); d.setDate(1); for (let i = 0; i < 12; i++) { out.push(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0')); d.setMonth(d.getMonth() - 1); } return out; }
+const monthLabel = m => { const [y, mo] = m.split('-'); return new Date(+y, +mo - 1, 1).toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'long', year: 'numeric' }); };
+function analyzeMonth(m) {
+  const [y, mo] = m.split('-').map(Number), start = new Date(y, mo - 1, 1), end = new Date(y, mo, 1);
+  const vis = state.visits.filter(v => { const d = new Date(v.created_at); return d >= start && d < end; });
+  const orders = vis.filter(v => v.outcome === 'order').sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const names = qbCustomerNames(), lines = [], issues = [], noLines = [], missingPrice = new Set(), unknown = [];
+  const byCust = {}, bySku = {}, byRep = {};
+  for (const v of orders) {
+    const st = BYID[v.store_id]; if (!st) { unknown.push(v); continue; }
+    const o = orderOf(v);
+    if (!o || !Object.keys(o.items).length) { noLines.push(v); continue; }
+    for (const [sku, n] of Object.entries(o.items)) {
+      const pr = priceOf(sku); if (pr == null) missingPrice.add(sku);
+      const amt = (pr || 0) * n;
+      lines.push({ v, st, sku, n, pr, amt });
+      (byCust[st.id] ||= { st, cases: 0, amt: 0, orders: new Set() }); byCust[st.id].cases += n; byCust[st.id].amt += amt; byCust[st.id].orders.add(v.id);
+      (bySku[sku] ||= { cases: 0, amt: 0 }); bySku[sku].cases += n; bySku[sku].amt += amt;
+      (byRep[v.rep_name || '—'] ||= { cases: 0, amt: 0, orders: new Set() }); byRep[v.rep_name || '—'].cases += n; byRep[v.rep_name || '—'].amt += amt; byRep[v.rep_name || '—'].orders.add(v.id);
+    }
+  }
+  const invoiced = orders.filter(v => !noLines.includes(v) && !unknown.includes(v));
+  if (missingPrice.size) issues.push({ k: 'price', bad: true, txt: t('qbIssuePrice', { n: missingPrice.size, list: [...missingPrice].map(skuName).join(', ') }) });
+  if (noLines.length) issues.push({ k: 'nolines', bad: false, txt: t('qbIssueNoLines', { n: noLines.length }), stores: noLines.map(v => v.store_id) });
+  const longNames = invoiced.filter(v => BYID[v.store_id].n.length > QB_NAME_MAX).length;
+  if (longNames) issues.push({ k: 'names', bad: false, txt: t('qbIssueNames', { n: longNames }) });
+  const ex = (state.settings.qbExported || {})[m];
+  if (ex) issues.push({ k: 'dup', bad: false, txt: t('qbIssueDup', { w: new Date(ex.at).toLocaleDateString(), r: ex.by || '—', a: ex.from, b: ex.to }) });
+  return { m, vis, orders, invoiced, lines, names, issues, byCust, bySku, byRep, missingPrice,
+    total: lines.reduce((a, l) => a + l.amt, 0), cases: lines.reduce((a, l) => a + l.n, 0), ready: !missingPrice.size && invoiced.length > 0 };
+}
+const csvCell = v => { const x = String(v ?? ''); return /[",\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+const toCsv = rows => '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+const iifCell = v => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[·•–—]/g, '-').replace(/[^\x20-\x7E]/g, '').replace(/[\t\r\n]+/g, ' ').trim();
+const qbDate = iso => { const d = new Date(iso); return (d.getMonth() + 1) + '/' + d.getDate() + '/' + d.getFullYear(); };
+function downloadFile(name, text, type) {
+  try {
+    const blob = new Blob([text], { type: type || 'text/plain' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+    toast(t('downloaded', { f: name }));
+  } catch { copyText(text); }
+}
+function qbCustomersCsv() {
+  const names = qbCustomerNames();
+  return toCsv([['Customer', 'Company', 'Bill to 1', 'Bill to 2', 'Bill to 3', 'Contact', 'Phone', 'Customer Type', 'Terms', 'Note'],
+    ...STORES.map(s => { const m = state.meta[s.id] || {}; return [names[s.id], s.n, s.n, s.a, `${s.c}, CA`, m.buyer || '', m.phone || '', (COUNTIES.find(c => c.k === s.k) || {}).n || '', qbSettings().terms, chainOf(s).name || ''];})]);
+}
+function qbItemsCsv() {
+  const q = qbSettings();
+  return toCsv([['Item', 'Type', 'Description', 'Sales Price', 'Income Account'], ...PRODUCTS.map(([p]) => [qbItemName(p), q.itemType, 'El Cejas ' + p, priceOf(p) ?? '', q.income])]);
+}
+function docStart(m) { const ex = (state.settings.qbExported || {})[m]; return ex ? +ex.from : (+qbSettings().next || 1001); }
+function docNumbers(A) { let n = docStart(A.m); const d = {}; for (const v of A.invoiced) if (A.lines.some(l => l.v === v)) d[v.id] = n++; return d; }
+function qbInvoicesIif(A) {
+  const q = qbSettings(); let num = +q.next || 1001; const out = [];
+  out.push(['!TRNS', 'TRNSID', 'TRNSTYPE', 'DATE', 'ACCNT', 'NAME', 'AMOUNT', 'DOCNUM', 'MEMO', 'TERMS'].join('\t'));
+  out.push(['!SPL', 'SPLID', 'TRNSTYPE', 'DATE', 'ACCNT', 'NAME', 'AMOUNT', 'DOCNUM', 'MEMO', 'QNTY', 'PRICE', 'INVITEM'].join('\t'));
+  out.push('!ENDTRNS');
+  const first = num;
+  for (const v of A.invoiced) {
+    const ls = A.lines.filter(l => l.v === v); if (!ls.length) continue;
+    const tot = ls.reduce((a, l) => a + l.amt, 0), d = qbDate(v.created_at), doc = String(num++);
+    out.push(['TRNS', '', 'INVOICE', d, iifCell(q.ar), iifCell(A.names[v.store_id]), tot.toFixed(2), doc, iifCell('Ruta360 · ' + (v.rep_name || '') + (noteText(v) ? ' · ' + noteText(v) : '')), iifCell(q.terms)].join('\t'));
+    for (const l of ls) out.push(['SPL', '', 'INVOICE', d, iifCell(q.income), '', (-l.amt).toFixed(2), doc, iifCell('El Cejas ' + l.sku), String(-l.n), (l.pr || 0).toFixed(2), iifCell(qbItemName(l.sku))].join('\t'));
+    out.push('ENDTRNS');
+  }
+  return { text: out.join('\r\n') + '\r\n', first, last: num - 1 };
+}
+function qbDetailCsv(A) {
+  const doc = docNumbers(A);
+  return toCsv([['Date', 'Invoice #', 'Customer', 'City', 'County', 'Chain', 'Sales rep', 'Item', 'Cases', 'Price per case', 'Amount'],
+    ...A.lines.map(l => [qbDate(l.v.created_at), doc[l.v.id], A.names[l.st.id], l.st.c, (COUNTIES.find(c => c.k === l.st.k) || {}).n, chainOf(l.st).name, l.v.rep_name || '', qbItemName(l.sku), l.n, l.pr ?? '', l.amt.toFixed(2)])]);
+}
+function renderQb() {
+  const el = $('#qbCard'); if (!el) return;
+  const months = monthList(), m = el.dataset.month && months.includes(el.dataset.month) ? el.dataset.month : months[0];
+  el.dataset.month = m;
+  const A = analyzeMonth(m), q = qbSettings();
+  const top = (obj, f) => Object.entries(obj).sort((a, b) => b[1].amt - a[1].amt || b[1].cases - a[1].cases).slice(0, 8).map(f).join('');
+  el.innerHTML = `<div class="card-h"><h2>${ICON.file}${t('qbTitle')}</h2><select id="qbMonth" style="width:auto;min-height:38px">${months.map(x => `<option value="${x}"${x === m ? ' selected' : ''}>${esc(monthLabel(x))}</option>`).join('')}</select></div>
+    <p class="hint">${t('qbIntro')}</p>
+    <div class="qb-kpis"><div><b class="num">${A.invoiced.length}</b><span>${t('qbInvoices')}</span></div><div><b class="num">${fmtC(A.cases)}</b><span>${t('casesWord')}</span></div><div><b class="num">${fmtMoney2(A.total)}</b><span>${t('qbTotal')}</span></div><div><b class="num">${Object.keys(A.byCust).length}</b><span>${t('qbCustomers')}</span></div></div>
+    <div class="qb-check">
+      <div class="qb-li ${A.invoiced.length ? 'ok' : 'warn'}">${A.invoiced.length ? ICON.check : ICON.eye}<span>${A.invoiced.length ? t('qbOkOrders', { n: A.invoiced.length, v: A.vis.length }) : t('qbNoOrders')}</span></div>
+      <div class="qb-li ${A.missingPrice.size ? 'bad' : 'ok'}">${A.missingPrice.size ? ICON.eye : ICON.check}<span>${A.missingPrice.size ? '' : t('qbOkPrices')}${A.issues.filter(i => i.k === 'price').map(i => esc(i.txt)).join('')}</span></div>
+      ${A.issues.filter(i => i.k !== 'price').map(i => `<div class="qb-li warn">${ICON.eye}<span>${esc(i.txt)}</span></div>`).join('')}
+    </div>
+    ${A.lines.length ? `<div class="grid2 qb-tops"><div><h3>${t('qbBySku')}</h3><div class="bars">${top(A.bySku, ([k, o]) => `<div class="bar-row"><span class="bl">${esc(skuName(k))}</span><span class="bt"><i style="width:${o.cases / Math.max(...Object.values(A.bySku).map(x => x.cases)) * 100}%"></i></span><span class="bv">${fmtC(o.cases)}</span></div>`)}</div></div>
+      <div><h3>${t('qbByCustomer')}</h3><div class="bars">${top(A.byCust, ([k, o]) => `<div class="bar-row click" data-open="${k}"><span class="bl">${esc(o.st.n)}</span><span class="bt"><i style="width:${o.cases / Math.max(...Object.values(A.byCust).map(x => x.cases)) * 100}%"></i></span><span class="bv">${fmtC(o.cases)}</span></div>`)}</div></div></div>` : ''}
+    <details class="qb-set"><summary>${t('qbSettings')}</summary>
+      <div class="qb-grid">
+        <label class="fld">${t('qbAr')}<input type="text" data-qb="ar" value="${esc(q.ar)}"></label>
+        <label class="fld">${t('qbIncome')}<input type="text" data-qb="income" value="${esc(q.income)}"></label>
+        <label class="fld">${t('qbNext')}<input type="number" data-qb="next" value="${esc(q.next)}" min="1"></label>
+        <label class="fld">${t('qbTerms')}<input type="text" data-qb="terms" value="${esc(q.terms)}"></label>
+      </div><p class="hint">${t('qbSetHint')}</p></details>
+    <div class="qb-report"><div><b>${t('xlCardTitle', { m: esc(monthLabel(m)) })}</b><small>${t('xlCardSub')}</small></div><button type="button" class="btn primary" data-qbdl="excel">${ICON.file}${t('xlButton')}</button></div>
+    <div class="qb-steps">
+      <div class="qb-step"><span class="n">1</span><div><b>${t('qbStep1')}</b><small>${t('qbStep1s')}</small></div><button type="button" class="btn sm" data-qbdl="customers">${ICON.file}Customers.csv</button></div>
+      <div class="qb-step"><span class="n">2</span><div><b>${t('qbStep2')}</b><small>${t('qbStep2s')}</small></div><button type="button" class="btn sm" data-qbdl="items">${ICON.file}Items.csv</button></div>
+      <div class="qb-step"><span class="n">3</span><div><b>${t('qbStep3', { m: esc(monthLabel(m)) })}</b><small>${t('qbStep3s')}</small></div><button type="button" class="btn sm primary" data-qbdl="invoices"${A.ready ? '' : ' disabled'}>${ICON.file}Invoices.iif</button></div>
+      <div class="qb-step"><span class="n">4</span><div><b>${t('qbStep4')}</b><small>${t('qbStep4s')}</small></div><button type="button" class="btn sm" data-qbdl="detail"${A.lines.length ? '' : ' disabled'}>${ICON.file}Sales-detail.csv</button></div>
+    </div>`;
+}
+/* ---------- organized monthly Excel report for the bosses and the accountant ---------- */
+function loadScript(src) { return new Promise((res, rej) => { if (document.querySelector(`script[src="${src}"]`)) return res(); const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); }); }
+async function qbExcelReport(A) {
+  toast(t('xlBuilding'));
+  try { await loadScript('vendor/exceljs.min.js'); } catch { toast(t('xlFail')); return; }
+  const wb = new ExcelJS.Workbook(); wb.creator = 'Ruta360'; wb.created = new Date();
+  const RED = 'FFC40018', INK = 'FF1A1A1A', ZEBRA = 'FFF6F6F7', MONEY = '$#,##0.00', CASES = '#,##0.##';
+  const doc = docNumbers(A), cnty = s => (COUNTIES.find(c => c.k === s.k) || {}).n || '', month = monthLabel(A.m);
+  const xd = iso => { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000); };   // Excel shows local time
+  const sheet = (name, title, cols, rows, opts = {}) => {
+    const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 3 }], properties: { tabColor: { argb: opts.tab || RED } }, pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: '3:3' } });
+    ws.mergeCells(1, 1, 1, cols.length); const tc = ws.getCell(1, 1);
+    tc.value = title; tc.font = { bold: true, size: 15, color: { argb: INK } };
+    ws.mergeCells(2, 1, 2, cols.length); const sc = ws.getCell(2, 1);
+    sc.value = `El Cejas · ${month} · ${t('xlGenerated')} ${new Date().toLocaleDateString()}${state.user.name ? ' · ' + state.user.name : ''}`; sc.font = { size: 10, color: { argb: 'FF777777' } };
+    const hr = ws.getRow(3); cols.forEach((c, i) => { const cell = hr.getCell(i + 1); cell.value = c.h; cell.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: RED } }; cell.alignment = { vertical: 'middle', horizontal: c.num ? 'right' : 'left', wrapText: true }; ws.getColumn(i + 1).width = c.w || 16; if (c.fmt) ws.getColumn(i + 1).numFmt = c.fmt; });
+    hr.height = 22;
+    rows.forEach((r, ri) => { const row = ws.addRow(r); if (ri % 2) row.eachCell({ includeEmpty: true }, cell => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ZEBRA } }; }); cols.forEach((c, i) => { if (c.num) row.getCell(i + 1).alignment = { horizontal: 'right' }; }); });
+    if (opts.totals && rows.length) {
+      const tr = ws.addRow(cols.map((c, i) => i === 0 ? t('xlTotal') : c.sum ? { formula: `SUM(${ws.getColumn(i + 1).letter}4:${ws.getColumn(i + 1).letter}${rows.length + 3})` } : ''));
+      tr.eachCell({ includeEmpty: true }, cell => { cell.font = { bold: true }; cell.border = { top: { style: 'medium', color: { argb: RED } } }; });
+    }
+    if (rows.length) ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3 + rows.length, column: cols.length } };
+    if (!rows.length) ws.addRow([t('xlEmpty')]).getCell(1).font = { italic: true, color: { argb: 'FF888888' } };
+    return ws;
+  };
+  // 1. Read me / summary
+  const rm = wb.addWorksheet(t('xlReadme'), { properties: { tabColor: { argb: 'FF111111' } }, pageSetup: { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  rm.getColumn(1).width = 34; rm.getColumn(2).width = 70;
+  const put = (a, b, st) => { const r = rm.addRow([a, b]); if (st) r.getCell(1).font = st; return r; };
+  rm.mergeCells('A1:B1'); rm.getCell('A1').value = t('xlTitle'); rm.getCell('A1').font = { bold: true, size: 18, color: { argb: RED } };
+  rm.mergeCells('A2:B2'); rm.getCell('A2').value = `${month} · ${t('xlGenerated')} ${new Date().toLocaleString()}${state.user.name ? ' · ' + state.user.name : ''}`; rm.getCell('A2').font = { color: { argb: 'FF777777' } };
+  rm.addRow([]);
+  put(t('xlSummary'), '', { bold: true, size: 13 });
+  const kv = [[t('qbInvoices'), A.invoiced.length], [t('xlCases'), A.cases], [t('xlSales'), A.total], [t('qbCustomers'), Object.keys(A.byCust).length], [t('xlVisits'), A.vis.length], [t('xlInvRange'), A.invoiced.length ? `${docStart(A.m)} – ${docStart(A.m) + A.invoiced.length - 1}` : '—']];
+  kv.forEach(([a, b], i) => { const r = put(a, b); if (i === 2) r.getCell(2).numFmt = MONEY; r.getCell(2).alignment = { horizontal: 'left' }; r.getCell(2).font = { bold: true }; });
+  rm.addRow([]);
+  put(t('xlSheets'), '', { bold: true, size: 13 });
+  [[t('xlShInvoices'), t('xlShInvoicesD')], [t('xlShLines'), t('xlShLinesD')], [t('xlShCust'), t('xlShCustD')], [t('xlShProd'), t('xlShProdD')], [t('xlShRep'), t('xlShRepD')], [t('xlShArea'), t('xlShAreaD')], [t('xlShVisits'), t('xlShVisitsD')], [t('xlShPrices'), t('xlShPricesD')]].forEach(([a, b]) => put(a, b, { bold: true }));
+  rm.addRow([]);
+  put(t('xlQbSteps'), '', { bold: true, size: 13 });
+  [t('xlQb1'), t('xlQb2'), t('xlQb3'), t('xlQb4')].forEach((x, i) => put(`${i + 1}.`, x));
+  rm.addRow([]);
+  put(t('xlNotes'), t('xlNotesD')).getCell(2).alignment = { wrapText: true };
+  rm.eachRow(r => { r.getCell(2).alignment = Object.assign({ wrapText: true, vertical: 'top' }, r.getCell(2).alignment || {}); });
+  // 2. Invoices
+  const invRows = A.invoiced.filter(v => doc[v.id]).map(v => { const ls = A.lines.filter(l => l.v === v), st = BYID[v.store_id];
+    return [doc[v.id], xd(v.created_at), A.names[st.id], st.c, cnty(st), chainOf(st).name || t('independent'), v.rep_name || '', ls.map(l => `${l.n} ${qbItemName(l.sku)}`).join(', '), ls.reduce((a, l) => a + l.n, 0), ls.reduce((a, l) => a + l.amt, 0)]; });
+  sheet(t('xlShInvoices'), t('xlShInvoices') + ' · ' + month, [{ h: t('xlInv'), w: 11 }, { h: t('xlDate'), w: 12, fmt: 'mm/dd/yyyy' }, { h: t('xlCustomer'), w: 32 }, { h: t('city'), w: 14 }, { h: t('xlCounty'), w: 13 }, { h: t('xlChain'), w: 18 }, { h: t('xlRep'), w: 14 }, { h: t('xlItems'), w: 46 }, { h: t('xlCases'), w: 9, num: 1, sum: 1, fmt: CASES }, { h: t('xlAmount'), w: 13, num: 1, sum: 1, fmt: MONEY }], invRows, { totals: true });
+  // 3. Invoice lines
+  sheet(t('xlShLines'), t('xlShLines') + ' · ' + month, [{ h: t('xlInv'), w: 11 }, { h: t('xlDate'), w: 12, fmt: 'mm/dd/yyyy' }, { h: t('xlCustomer'), w: 32 }, { h: t('xlItem'), w: 26 }, { h: t('xlDesc'), w: 40 }, { h: t('xlCases'), w: 9, num: 1, sum: 1, fmt: CASES }, { h: t('xlPrice'), w: 12, num: 1, fmt: MONEY }, { h: t('xlAmount'), w: 13, num: 1, sum: 1, fmt: MONEY }],
+    A.lines.map(l => [doc[l.v.id], xd(l.v.created_at), A.names[l.st.id], qbItemName(l.sku), 'El Cejas ' + l.sku, l.n, l.pr ?? 0, l.amt]), { totals: true });
+  // 4. Sales by customer
+  sheet(t('xlShCust'), t('xlShCust') + ' · ' + month, [{ h: t('xlCustomer'), w: 34 }, { h: t('city'), w: 14 }, { h: t('xlCounty'), w: 13 }, { h: t('xlChain'), w: 18 }, { h: t('qbInvoices'), w: 10, num: 1, sum: 1 }, { h: t('xlCases'), w: 10, num: 1, sum: 1, fmt: CASES }, { h: t('xlAmount'), w: 14, num: 1, sum: 1, fmt: MONEY }],
+    Object.values(A.byCust).sort((a, b) => b.amt - a.amt || b.cases - a.cases).map(o => [A.names[o.st.id], o.st.c, cnty(o.st), chainOf(o.st).name || t('independent'), o.orders.size, o.cases, o.amt]), { totals: true, tab: 'FF0A84FF' });
+  // 5. Sales by product
+  sheet(t('xlShProd'), t('xlShProd') + ' · ' + month, [{ h: t('xlItem'), w: 28 }, { h: t('xlPack'), w: 14 }, { h: t('xlCases'), w: 10, num: 1, sum: 1, fmt: CASES }, { h: t('xlPrice'), w: 12, num: 1, fmt: MONEY }, { h: t('xlAmount'), w: 14, num: 1, sum: 1, fmt: MONEY }, { h: t('xlShare'), w: 11, num: 1, fmt: '0.0%' }],
+    Object.entries(A.bySku).sort((a, b) => b[1].cases - a[1].cases).map(([k, o]) => [qbItemName(k), skuPack(k), o.cases, priceOf(k) ?? 0, o.amt, A.total ? o.amt / A.total : (A.cases ? o.cases / A.cases : 0)]), { totals: true, tab: 'FFFFB800' });
+  // 6. Sales by rep
+  const visBy = {}; A.vis.forEach(v => { (visBy[v.rep_name || '—'] ||= { visits: 0, stores: new Set() }); visBy[v.rep_name || '—'].visits++; visBy[v.rep_name || '—'].stores.add(v.store_id); });
+  const reps = [...new Set([...Object.keys(visBy), ...Object.keys(A.byRep)])];
+  sheet(t('xlShRep'), t('xlShRep') + ' · ' + month, [{ h: t('xlRep'), w: 20 }, { h: t('xlVisits'), w: 10, num: 1, sum: 1 }, { h: t('xlStores'), w: 12, num: 1, sum: 1 }, { h: t('qbInvoices'), w: 10, num: 1, sum: 1 }, { h: t('xlCases'), w: 10, num: 1, sum: 1, fmt: CASES }, { h: t('xlAmount'), w: 14, num: 1, sum: 1, fmt: MONEY }],
+    reps.map(r => [r, visBy[r]?.visits || 0, visBy[r]?.stores.size || 0, A.byRep[r]?.orders.size || 0, A.byRep[r]?.cases || 0, A.byRep[r]?.amt || 0]).sort((a, b) => b[5] - a[5] || b[1] - a[1]), { totals: true, tab: 'FF3DDC84' });
+  // 7. By county and chain
+  const grp = f => { const g = {}; A.lines.forEach(l => { const k = f(l.st); (g[k] ||= { cases: 0, amt: 0, cust: new Set() }); g[k].cases += l.n; g[k].amt += l.amt; g[k].cust.add(l.st.id); }); return Object.entries(g).sort((a, b) => b[1].amt - a[1].amt || b[1].cases - a[1].cases); };
+  const areaRows = [...grp(cnty).map(([k, o]) => [t('xlCounty'), k, o.cust.size, o.cases, o.amt]), ...grp(s => chainOf(s).name || t('independent')).map(([k, o]) => [t('xlChain'), k, o.cust.size, o.cases, o.amt])];
+  sheet(t('xlShArea'), t('xlShArea') + ' · ' + month, [{ h: t('xlGroup'), w: 12 }, { h: t('xlName'), w: 26 }, { h: t('qbCustomers'), w: 11, num: 1 }, { h: t('xlCases'), w: 10, num: 1, fmt: CASES }, { h: t('xlAmount'), w: 14, num: 1, fmt: MONEY }], areaRows, { tab: 'FFB07CFF' });
+  // 8. Visit log
+  sheet(t('xlShVisits'), t('xlShVisits') + ' · ' + month, [{ h: t('xlDate'), w: 18, fmt: 'mm/dd/yyyy h:mm AM/PM' }, { h: t('xlRep'), w: 14 }, { h: t('xlCustomer'), w: 32 }, { h: t('city'), w: 14 }, { h: t('xlCounty'), w: 13 }, { h: t('xlOutcome'), w: 22 }, { h: t('xlCases'), w: 9, num: 1, fmt: CASES }, { h: t('xlInv'), w: 10 }, { h: t('note'), w: 44 }],
+    [...A.vis].sort((a, b) => a.created_at.localeCompare(b.created_at)).filter(v => BYID[v.store_id]).map(v => { const st = BYID[v.store_id]; return [xd(v.created_at), v.rep_name || '', A.names[st.id], st.c, cnty(st), outcomeLabel(v), v.cases || '', doc[v.id] || '', noteText(v)]; }), { tab: 'FF8A8F98' });
+  // 9. Price list
+  sheet(t('xlShPrices'), t('xlShPrices'), [{ h: t('xlItem'), w: 28 }, { h: t('xlDesc'), w: 42 }, { h: t('xlPack'), w: 14 }, { h: t('xlPrice'), w: 14, num: 1, fmt: MONEY }, { h: t('xlIncomeAcct'), w: 16 }],
+    PRODUCTS.map(([p]) => [qbItemName(p), 'El Cejas ' + p, skuPack(p), priceOf(p) ?? null, qbSettings().income]), { tab: 'FFC40018' });
+  const buf = await wb.xlsx.writeBuffer();
+  downloadBlob(`El-Cejas-Monthly-Report-${A.m}.xlsx`, new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+}
+function downloadBlob(name, blob) {
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast(t('downloaded', { f: name }));
+}
+/* paste a price list: "Product, price" per line */
+function importPrices(text) {
+  const prices = Object.assign({}, state.settings.prices); let n = 0; const miss = [];
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = line.match(/^\s*"?(.+?)"?\s*[,\t;:]\s*\$?\s*([\d.]+)\s*$/); if (!m) continue;
+    const key = m[1].toLowerCase().replace(/\s+/g, ' ').trim();
+    const p = PRODUCTS.map(x => x[0]).find(x => x.toLowerCase() === key || skuName(x).toLowerCase() === key || qbItemName(x).toLowerCase() === key);
+    if (p) { prices[p] = +m[2]; n++; } else miss.push(m[1]);
+  }
+  return { prices, n, miss };
+}
+const qbSoon = debounce(() => renderQb(), 600);   // wait so a tap on an export button right after editing a price still lands
+function qbAction(kind) {
+  const m = $('#qbCard').dataset.month, A = analyzeMonth(m), tag = m;
+  if (kind === 'customers') downloadFile('Ruta360-Customers.csv', qbCustomersCsv(), 'text/csv');
+  if (kind === 'items') downloadFile('Ruta360-Items.csv', qbItemsCsv(), 'text/csv');
+  if (kind === 'excel') { qbExcelReport(A); return; }
+  if (kind === 'detail') downloadFile(`Ruta360-Sales-detail-${tag}.csv`, qbDetailCsv(A), 'text/csv');
+  if (kind === 'invoices') {
+    if (!A.ready) { toast(t('qbFixFirst')); return; }
+    const r = qbInvoicesIif(A);
+    downloadFile(`Ruta360-Invoices-${tag}.iif`, r.text, 'text/plain');
+    const ex = Object.assign({}, state.settings.qbExported || {}); ex[m] = { at: new Date().toISOString(), by: state.user.name || '', from: r.first, to: r.last };
+    api.saveSetting('qbExported', ex);
+    api.saveSetting('qb', Object.assign({}, qbSettings(), { next: r.last + 1 })).then(renderQb);
+  }
+}
 
 /* ---------- team chat (stored in ruta_store_meta as 'chat:' rows, so no database changes are needed) ---------- */
 const isChatId = id => String(id).startsWith('chat:');
@@ -923,7 +1817,7 @@ function renderChat() {
   list.innerHTML = msgs.length ? msgs.map(m => {
     const mine = m.rep_id === state.user.id, d = new Date(m.at), day = d.toDateString();
     const sep = day !== lastDay ? `<div class="chat-day">${esc(d.toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }))}</div>` : ''; lastDay = day;
-    return `${sep}<div class="msg${mine ? ' mine' : ''}${roleOf(m.rep) ? ' role-' + roleOf(m.rep) + '-msg' : ''}"><span class="av${avClass(m.rep)}">${esc((m.rep || '?').slice(0, 2).toUpperCase())}</span><div class="bubble"><div class="mh"><b>${nameHtml(m.rep)}</b><span>${esc(d.toLocaleTimeString(state.lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' }))}</span>${mine ? `<button type="button" class="msg-x" data-delmsg="${esc(m.id)}" aria-label="${t('delete')}">${ICON.x}</button>` : ''}</div><div class="mb">${esc(m.body)}</div></div></div>`;
+    return `${sep}<div class="msg${mine ? ' mine' : ''}${m.fb ? ' msg-fb' : ''}${roleOf(m.rep, m.rep_id) ? ' role-' + roleOf(m.rep, m.rep_id) + '-msg' : ''}"><span class="av${avClass(m.rep, m.rep_id)}">${esc((m.rep || '?').slice(0, 2).toUpperCase())}</span><div class="bubble"><div class="mh"><b>${nameHtml(m.rep, true, m.rep_id)}</b><span>${esc(d.toLocaleTimeString(state.lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' }))}</span>${mine ? `<button type="button" class="msg-x" data-delmsg="${esc(m.id)}" aria-label="${t('delete')}">${ICON.x}</button>` : ''}</div>${m.fb ? `<div class="mb-fb" data-open="${esc(m.fbStore || '')}"><span class="stars-sm ${m.fbStars <= 3 ? 'low' : 'high'}">${'★'.repeat(m.fbStars || 0)}<i>${'★'.repeat(5 - (m.fbStars || 0))}</i></span><span>${ICON.check}${t('fbStep_' + m.fbStep)}</span></div>` : ''}<div class="mb">${esc(m.body)}</div>${m.fb && m.fbText ? `<div class="mb-q">“${esc(m.fbText)}”</div>` : ''}${m.fb && m.fbFor === state.user.id ? `<div class="mb-you">${t('fbYours')}</div>` : ''}</div></div>`;
   }).join('') : `<div class="empty-st">${t('chatEmpty')}</div>`;
   $('#chatMeta').textContent = sb && sbUser ? t('chatLive') : t('chatLocal');
   if (atBottom || list.dataset.init !== '1') { list.scrollTop = list.scrollHeight; list.dataset.init = '1'; }
@@ -934,7 +1828,27 @@ async function sendChat(body) {
   body = body.trim(); if (!body) return;
   const at = new Date().toISOString(), id = 'chat:' + at + ':' + uid().slice(0, 6);
   await api.saveMeta(id, { chat: true, body: body.slice(0, 500), rep: state.user.name || '—', rep_id: state.user.id, at });
+  SFX.play(myRole() ? 'chat-' + myRole() : 'chat');
   renderChat();
+}
+
+function clearActivityModal() {
+  if (!canAdmin()) return;
+  $('#modalCard').innerHTML = `<h2>${t('actClearTitle')}</h2>
+    <p class="hint" style="margin-top:-4px">${t('actClearInfo')}</p>
+    <label class="chk"><input type="checkbox" id="actSure"> <span>${t('actClearSure')}</span></label>
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn ghost" id="acCancel">${t('cancel')}</button><button type="button" class="btn primary" id="acGo" style="flex:1" disabled>${t('actClearBtn')}</button></div>`;
+  $('#modal').hidden = false;
+  $('#actSure').onchange = e => { $('#acGo').disabled = !e.target.checked; };
+  $('#acCancel').onclick = () => { $('#modal').hidden = true; };
+  $('#acGo').onclick = async () => {
+    const prev = state.settings.actCleared || null;
+    const rec = { at: new Date().toISOString(), by: state.user.name || '', id: state.user.id };
+    const log = (state.settings.actClearLog || []).concat([rec]).slice(-50);
+    await api.saveSetting('actCleared', rec); await api.saveSetting('actClearLog', log);
+    $('#modal').hidden = true; renderActivity(); if (state.tab === 'team') renderTeam();
+    toast(t('actCleared'), { label: t('undo'), fn: async () => { await api.saveSetting('actCleared', prev); await api.saveSetting('actClearLog', log.slice(0, -1)); renderActivity(); if (state.tab === 'team') renderTeam(); } });
+  };
 }
 
 /* ---------- live activity carousel (map) ---------- */
@@ -942,8 +1856,8 @@ let actTimer = null, actNewest = null;
 function renderActivity() {
   const el = $('#activity'); if (!el) return;
   const hidden = ls.get('actHidden', false);
-  const since = Date.now() - 7 * DAY;
-  const recent = state.visits.filter(v => BYID[v.store_id] && new Date(v.created_at).getTime() >= since).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 10);
+  const cl = state.settings.actCleared, since = Math.max(Date.now() - 7 * DAY, cl ? new Date(cl.at).getTime() : 0);
+  const recent = state.visits.filter(v => BYID[v.store_id] && new Date(v.created_at).getTime() > since).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 10);
   const todo = VIEW().filter(needsCheck).length;
   const oc = { order: t('oOrder'), noorder: t('oNoOrder'), followup: t('oFollow'), closed: t('oClosed') };
   el.classList.toggle('min', hidden);
@@ -952,8 +1866,8 @@ function renderActivity() {
     clearInterval(actTimer); return;
   }
   const cards = recent.map(v => { const st = BYID[v.store_id], ok = COVER_OUTCOMES.has(v.outcome);
-    return `<button type="button" class="act-card${v.id === actNewest ? ' fresh' : ''}" data-open="${st.id}"><span class="act-av ${ok ? 'ok' : ''}">${ok ? ICON.check : esc((v.rep_name || '?').slice(0, 1).toUpperCase())}</span><span class="act-tx"><b>${esc(st.n)}</b><small>${nameHtml(v.rep_name, false)} · ${esc(outcomeLabel(v))} · ${ago(v.created_at)}</small></span></button>`; }).join('');
-  el.innerHTML = `<div class="act-head"><span><i class="live-dot"></i>${t('activity')}</span><span class="act-acts"><button type="button" class="link" data-go="team">${t('seeAll')} ›</button><button type="button" class="act-x" id="actHide" aria-label="${t('hide')}">${ICON.x}</button></span></div>
+    return `<button type="button" class="act-card${v.id === actNewest ? ' fresh' : ''}" data-open="${st.id}"><span class="act-av ${ok ? 'ok' : ''}">${ok ? ICON.check : esc((v.rep_name || '?').slice(0, 1).toUpperCase())}</span><span class="act-tx"><b>${esc(st.n)}</b><small>${nameHtml(v.rep_name, false, v.rep_id)} · ${esc(outcomeLabel(v))} · ${ago(v.created_at)}</small></span></button>`; }).join('');
+  el.innerHTML = `<div class="act-head"><span><i class="live-dot"></i>${t('activity')}</span><span class="act-acts">${canAdmin() ? `<button type="button" class="link act-clear" id="actClear">${t('actClear')}</button>` : ''}<button type="button" class="link" data-go="team">${t('seeAll')} ›</button><button type="button" class="act-x" id="actHide" aria-label="${t('hide')}">${ICON.x}</button></span></div>
     <div class="act-track" id="actTrack">
       <button type="button" class="act-card todo" data-todo="1"><span class="act-av eye">${ICON.eye}</span><span class="act-tx"><b>${t('todoCard', { n: todo })}</b><small>${t('todoSub')}</small></span></button>
       ${cards || `<div class="act-card empty"><span class="act-tx"><b>${t('actEmpty')}</b><small>${t('actEmptySub')}</small></span></div>`}
@@ -991,7 +1905,7 @@ function renderRoute() {
     const ic = (RANK[id] <= TOP_N ? '<span class="mini-ic money">$</span>' : '') + (needsCheck(s) ? `<span class="mini-ic eye">${ICON.eye}</span>` : '');
     return `<li class="stop ${cls === 'done' ? 'done' : ''}${cls === 'pend' && i === 0 ? ' next' : ''}">
       <span class="n">${cls === 'done' ? ICON.check : cls === 'nogeo' ? '?' : i + 1}</span>
-      <div data-open="${id}" style="cursor:pointer"><div class="t"><span>${esc(s.n)}</span>${ic}</div><div class="s">${leg}${esc(s.a)}, ${esc(s.c)}${cls === 'done' && ci.last ? ' · ' + t('confirmed') + ' ' + nameHtml(ci.last.rep_name, false) + ' ' + ago(ci.last.created_at) : ''}</div></div>
+      <div data-open="${id}" style="cursor:pointer"><div class="t"><span>${esc(s.n)}</span>${ic}</div><div class="s">${leg}${esc(s.a)}, ${esc(s.c)}${cls === 'done' && ci.last ? ' · ' + t('confirmed') + ' ' + nameHtml(ci.last.rep_name, false, ci.last.rep_id) + ' ' + ago(ci.last.created_at) : ''}</div></div>
       <div class="acts">${cls === 'done' ? `<button type="button" class="icon-btn" data-act="unconfirm" data-id="${id}" aria-label="${t('undoConfirm')}">${ICON.undo}</button>` : `<a class="icon-btn" href="${gUrl(s)}" target="_blank" rel="noopener" aria-label="${t('navigate')}">${ICON.nav}</a><button type="button" class="icon-btn" data-act="visit" data-id="${id}" aria-label="${t('markVisited')}">${ICON.check}</button>`}<button type="button" class="icon-btn" data-act="unroute" data-id="${id}" aria-label="${t('removeFromRoute')}">${ICON.x}</button></div>
     </li>`;
   };
@@ -1025,6 +1939,7 @@ function renderNBS(R) {
   el.className = 'nbs';
   el.innerHTML = `
     <div class="lbl"><i></i>${t('nextBest')} · ${esc(from)}</div>
+    ${isBig(s) ? `<div class="nbs-logo">${logoImg(chainOf(s).name)}</div>` : ''}
     <h3>${esc(s.n)}</h3>
     <div class="addr">${esc(s.a)}, ${esc(s.c)}</div>
     <div class="mini-map nbs-mini" id="nbsMini"></div>
@@ -1064,7 +1979,7 @@ function renderPriority() {
     const arr = VIEW().filter(s => s.pr === k), cs = arr.reduce((a, s) => a + s.y, 0);
     return `<button type="button" class="tier${state.priSeg === k ? ' on' : ''}" style="--c:var(--${k})" data-seg="${k}"><div class="k num">${arr.length}</div><div class="l">${t(k)}</div><div class="d">${t(k + 'D')}</div><div class="p">${fmtC(cs)} ${t('cases2026').toLowerCase()}</div></button>`;
   }).join('');
-  const segs = [['all', t('segAll')], ['check', t('needsCheck')], ['revisit', t('segRevisit')], ['decline', t('segDecline')], ['top', '$ ' + t('bigSpender')], ...TIERS.map(k => [k, t(k)])];
+  const segs = [['all', t('segAll')], ['big', t('bigChains')], ['check', t('needsCheck')], ['revisit', t('segRevisit')], ['decline', t('segDecline')], ['top', '$ ' + t('bigSpender')], ...TIERS.map(k => [k, t(k)])];
   $('#priSeg').innerHTML = segs.map(([k, l]) => `<button type="button" class="chip${state.priSeg === k ? ' on' : ''}" data-seg="${k}">${esc(l)}</button>`).join('');
   let arr = VIEW().slice(), opts = {};
   const sg = state.priSeg;
@@ -1072,6 +1987,7 @@ function renderPriority() {
   if (sg === 'check') arr = arr.filter(needsCheck).sort((a, b) => needScore(b) - needScore(a));
   else if (sg === 'revisit') arr = arr.filter(s => !coverInfo(s.id).covered && (s.st === 'winback' || coverInfo(s.id).due)).sort((a, b) => b.y - a.y);
   else if (sg === 'decline') { arr = arr.filter(s => s.st === 'reorder' && s.e >= 8 && pace(s).change <= -.4).sort((a, b) => pace(a).change - pace(b).change); }
+  else if (sg === 'big') arr = arr.filter(isBig).sort((a, b) => b.y - a.y);
   else if (sg === 'top') arr = arr.filter(s => RANK[s.id] <= TOP_N).sort((a, b) => RANK[a.id] - RANK[b.id]);
   else arr.sort((a, b) => needScore(b) - needScore(a) || b.y - a.y);
   $('#priList').innerHTML = arr.length ? arr.map(s => {
@@ -1085,7 +2001,7 @@ function renderPriority() {
 /* ---------- revenue view ---------- */
 function bars(el, rows, opts = {}) {
   const max = Math.max(...rows.map(r => Math.abs(r.v)), 1);
-  el.innerHTML = rows.map(r => `<div class="bar-row${r.id ? ' click' : ''}"${r.id ? ` data-open="${r.id}"` : ''}><span class="bl" title="${esc(r.l)}">${esc(r.l)}</span><span class="bt"><i style="width:${Math.max(0, r.v) / max * 100}%"></i>${r.r != null ? `<i class="r" style="width:${Math.max(0, r.r) / max * 100}%"></i>` : ''}</span><span class="bv">${opts.money ? fmtMoney(r.v) : fmtC(r.v)}</span></div>`).join('');
+  el.innerHTML = rows.map(r => `<div class="bar-row${r.id ? ' click' : ''}${r.logo && LOGOS[r.logo] ? ' has-logo' : ''}"${r.id ? ` data-open="${r.id}"` : ''}><span class="bl" title="${esc(r.l)}">${r.logo && LOGOS[r.logo] ? `<span class="logo-chip">${logoImg(r.logo)}</span>` : ''}${esc(r.l)}</span><span class="bt"><i style="width:${Math.max(0, r.v) / max * 100}%"></i>${r.r != null ? `<i class="r" style="width:${Math.max(0, r.r) / max * 100}%"></i>` : ''}</span><span class="bv">${opts.money ? fmtMoney(r.v) : fmtC(r.v)}</span></div>`).join('');
 }
 function renderRevenue() {
   const tot = VIEW().reduce((a, s) => a + s.y, 0), rec = VIEW().reduce((a, s) => a + s.r, 0), ear = tot - rec;
@@ -1109,6 +2025,8 @@ function renderRevenue() {
   bars($('#byProduct'), PRODUCTS.map(([p, v]) => ({ l: p, v })));
   const top = VIEW().filter(s => s.y > 0).sort((a, b) => b.y - a.y).slice(0, 15);
   bars($('#topStores'), top.map(s => ({ l: `${s.n} · ${s.c}`, v: s.y, r: s.r, id: s.id })));
+  { const m = {}; for (const s_ of VIEW()) { const ch = chainOf(s_), k = ch.type === 'ind' ? t('independent') : ch.name; m[k] = m[k] || { v: 0, r: 0, n: 0 }; m[k].v += s_.y; m[k].r += s_.r; m[k].n++; }
+    bars($('#byChain'), Object.entries(m).sort((a, b) => b[1].v - a[1].v).map(([k, o]) => ({ l: `${k} (${o.n})`, v: o.v, r: o.r, logo: k }))); }
   // growth: biggest volume at stake (win-backs + slowing), cases needed to reach $$$ state
   const growth = VIEW().filter(s => !coverInfo(s.id).covered && (s.st === 'winback' || (s.e >= 8 && pace(s).change <= -.4) || (!moneyGap(s).great && (s.pr === 'med')))).map(s => ({ s, gap: moneyGap(s).needQ }))
     .sort((a, b) => (b.s.y - a.s.y)).slice(0, 14);
@@ -1116,6 +2034,7 @@ function renderRevenue() {
   const zero = VIEW().filter(s => s.y <= 2).sort((a, b) => a.y - b.y);
   $('#zeroLow').innerHTML = zero.slice(0, 40).map(s => rowHtml(s, { sub: `${esc(s.c)} · ${s.y <= 0 ? t('opp') : t('low')}` })).join('');
   renderTable();
+  const qbb = $('#qbJump'); if (qbb) { const A = analyzeMonth(monthList()[0]); qbb.innerHTML = `<div><b>${t('qbTitle')}</b><small>${t('qbJumpSub', { n: A.invoiced.length, a: fmtMoney2(A.total) })}</small></div><button type="button" class="btn primary" id="qbGo">${ICON.file}${t('qbAnalyze')}</button>`; }
 }
 function renderTable() {
   const k = state.tableSort.k, d = state.tableSort.d;
@@ -1130,15 +2049,31 @@ function renderTable() {
   }).join('')}</tbody>`;
 }
 
+/* ---------- chains view ---------- */
+function renderChains() {
+  const V = VIEW(), sel = state.chainSel || '';
+  const chains = CHAINS.filter(c => c[2] === 'big').map(([n]) => { const arr = V.filter(s => chainOf(s).name === n); return { n, arr,
+    y: arr.reduce((a, s) => a + s.y, 0), r: arr.reduce((a, s) => a + s.r, 0), wb: arr.filter(s => s.st === 'winback').length, chk: arr.filter(needsCheck).length, done: arr.filter(s => coverInfo(s.id).covered).length }; })
+    .filter(c => c.arr.length).sort((a, b) => b.y - a.y);
+  const totAll = V.reduce((a, s) => a + s.y, 0), bigY = chains.reduce((a, c) => a + c.y, 0), bigN = chains.reduce((a, c) => a + c.arr.length, 0);
+  $('#chainsLede').textContent = t('chainsLede', { n: bigN, p: totAll ? Math.round(bigY / totAll * 100) : 0 });
+  $('#chainGrid').innerHTML = chains.map(c => `<button type="button" class="chain-card${sel === c.n ? ' on' : ''}" data-chain="${esc(c.n)}">
+      <div class="chain-logo">${logoImg(c.n)}</div>
+      <div class="chain-stats"><div><b class="num">${c.arr.length}</b><span>${t('regStores')}</span></div><div><b class="num">${fmtN(c.y)}</b><span>${t('regCases')}</span></div><div><b class="num">${fmtN(c.y / c.arr.length, 0)}</b><span>${t('perStore')}</span></div></div>
+      <div class="chain-tags">${c.chk ? `<span class="badge winback">${ICON.eye}${c.chk} ${t('regCheck').toLowerCase()}</span>` : ''}${c.wb ? `<span class="badge">${c.wb} ${t('winback').toLowerCase()}</span>` : ''}${c.done ? `<span class="badge ok">${ICON.check}${c.done}</span>` : ''}</div>
+    </button>`).join('') || `<div class="empty-st">—</div>`;
+  const box = $('#chainDetail');
+  if (!sel) { box.hidden = true; return; }
+  const c = chains.find(x => x.n === sel); if (!c) { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `<div class="card-h chain-dh"><div class="chain-dlogo">${logoImg(c.n)}</div><div class="btn-row"><button type="button" class="btn sm" data-chain-map="${esc(c.n)}">${ICON.pin}${t('showOnMap')}</button><button type="button" class="btn sm primary" data-chain-route="${esc(c.n)}">${ICON.nav}${t('routeChain', { n: esc(c.n) })}</button></div></div>
+    <div class="qb-kpis"><div><b class="num">${c.arr.length}</b><span>${t('regStores')}</span></div><div><b class="num">${fmtC(c.y)}</b><span>${t('regCases')}</span></div><div><b class="num">${fmtC(c.r)}</b><span>${t('storeRecent')}</span></div><div><b class="num">${c.chk}</b><span>${t('regCheck')}</span></div></div>
+    <div class="rows">${c.arr.slice().sort((a, b) => needScore(b) - needScore(a) || b.y - a.y).map(s => { const tk = tasksFor(s).find(x => x.strong); return rowHtml(s, { sub: `${esc(s.c)} · ${tk && !coverInfo(s.id).covered ? esc(tk.txt) : coverInfo(s.id).covered ? t('confirmed') : t(s.st)}` }); }).join('')}</div>`;
+}
+
 /* ---------- team view ---------- */
 function renderTeam() {
-  const feed = state.visits.slice().sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 40);
-  const oc = { order: t('oOrder'), noorder: t('oNoOrder'), followup: t('oFollow'), closed: t('oClosed') };
-  $('#feed').innerHTML = feed.length ? feed.map(v => {
-    const s = BYID[v.store_id]; if (!s) return '';
-    return `<div class="feed-row" data-open="${s.id}" style="cursor:pointer"><span class="av${avClass(v.rep_name)}">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div><b>${nameHtml(v.rep_name)}</b> · ${esc(outcomeLabel(v))}${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('cases2026').split(' ').pop() : ''}<div class="muted">${esc(s.n)}, ${esc(s.c)}${noteText(v) ? ' — ' + esc(noteText(v)) : ''}</div></div><span class="muted">${ago(v.created_at)}</span></div>`;
-  }).join('') : `<div class="empty-st">${t('noActivity')}</div>`;
-  $('#onlineTxt').textContent = state.sync === 'live' ? t('online', { n: state.online }) : '';
+  renderContacts();
   // coverage
   const cov = viewRegions().map(r => { const arr = STORES.filter(s => regionOf(s) === r.k), c = arr.filter(s => coverInfo(s.id).covered).length; return { l: regName(r.k), v: c, n: arr.length || 1 }; });
   const reps = {}; const since = Date.now() - cycleDays() * DAY;
@@ -1166,6 +2101,8 @@ function renderTeam() {
   $('#prefsCard').innerHTML = `<div class="card-h"><h2>${t('prefs')}</h2></div>
     <label class="fld">${t('coverWindow')}<select id="cycleSel">${[7, 15, 21, 30].map(n => `<option value="${n}"${n === cyc ? ' selected' : ''}>${t('days', { n })}</option>`).join('')}</select></label>
     <p class="hint">${t('cycleHint', { d: cyc })}</p>
+    <label class="chk" style="margin-bottom:8px"><input type="checkbox" id="soundOn"${SFX.on() ? ' checked' : ''}> <span>${t('soundOn')}</span></label>
+    <div class="btn-row" style="margin-bottom:6px"><button type="button" class="btn sm" data-sfx="complete">${t('sfxComplete')}</button><button type="button" class="btn sm" data-sfx="chat">${t('sfxChat')}</button><button type="button" class="btn sm" data-sfx="chat-boss">Jesse</button><button type="button" class="btn sm" data-sfx="chat-bossb">Genesis</button><button type="button" class="btn sm" data-sfx="chat-dev">Juan</button></div>
     <div class="qsec"><h3>${t('offlineMap')}</h3><p class="hint" id="offlineTxt" style="margin:0">…</p></div>`;
   offlineMapStatus().then(st => { const el = $('#offlineTxt'); if (el) el.textContent = st.k === 'saved' ? t('offSaved', { mb: st.mb ?? '' }) : st.k === 'saving' ? t('offSaving') : t('offNone'); });
   // add store
@@ -1176,7 +2113,8 @@ function renderTeam() {
     <label class="fld">${t('city')}<input type="text" id="aCity" required list="cityList" maxlength="40"><datalist id="cityList">${cities.map(c => `<option value="${esc(c)}">`).join('')}</datalist></label>
     <button class="btn primary" type="submit">${t('add')}</button></form>`;
   // prices
-  $('#pricesCard').innerHTML = `<div class="card-h"><h2>${t('prices')}</h2></div><p class="hint">${t('pricesHint')}</p>
+  $('#pricesCard').innerHTML = `<div class="card-h"><h2>${t('prices')}</h2><span class="muted">${t('pricesSet', { n: PRODUCTS.filter(([p]) => priceOf(p) != null).length, t: PRODUCTS.length })}</span></div><p class="hint">${t('pricesHint')} ${t('pricesSync')}</p>
+    <details class="qb-set"><summary>${t('pastePrices')}</summary><p class="hint">${t('pasteHint')}</p><textarea id="pricePaste" placeholder="Original Michelada Mix, 24.00&#10;Mango Michelada Cup, 18.50"></textarea><div class="btn-row" style="margin-top:8px"><button type="button" class="btn sm primary" id="priceImport">${t('pasteApply')}</button></div></details>
     <div class="price-grid">${PRODUCTS.map(([p]) => `<label>${esc(p)}<input type="number" inputmode="decimal" min="0" step="0.01" placeholder="$ / case" data-price="${esc(p)}" value="${priceOf(p) ?? ''}"></label>`).join('')}</div>`;
   renderQuality();
 }
@@ -1203,7 +2141,7 @@ function renderSyncPill() {
   p.className = 'sync-pill' + (state.sync === 'live' ? ' live' : state.sync === 'offline' || state.sync === 'signin' ? ' off' : '');
   $('#syncTxt').textContent = syncLabel() + (state.sync === 'live' && state.online > 1 ? ' · ' + state.online : '');
   $('#avatarTxt').textContent = (state.user.name || '?').trim().slice(0, 2).toUpperCase() || '?';
-  $('#avatarBtn').className = 'avatar' + avClass(state.user.name);
+  $('#avatarBtn').className = 'avatar' + (myRole() ? ' av-' + myRole() : '');
 }
 
 /* ---------- store sheet ---------- */
@@ -1215,8 +2153,9 @@ function openStore(id) {
   const oc = { order: t('oOrder'), noorder: t('oNoOrder'), followup: t('oFollow'), closed: t('oClosed') };
   const locQ = { exact: t('locExact'), street: t('locStreet'), manual: t('locManual'), failed: t('locNone') }[g?.q] || t('locNone');
   $('#sheetBody').innerHTML = `
+    ${isBig(s) ? `<div class="sd-logo">${logoImg(chainOf(s).name)}</div>` : ''}
     <div class="sd-h"><h2 id="sheetTitle">${esc(s.n)}</h2></div>
-    <div class="sd-badges">${tierBadge(s)}<span class="badge ${s.st === 'winback' ? 'winback' : ''}">${t(s.st)}</span>${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : rk ? `<span class="badge">${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">${ICON.check}${t('confirmed')} · ${t('nextCheck', { d: fmtDate(ci.next) })}</span>` : ci.due ? `<span class="badge winback">${t('followDue')}</span>` : ''}${s.f.map(f => `<span class="badge flag">${t('flag_' + f)}</span>`).join('')}</div>
+    <div class="sd-badges">${isBig(s) ? `<span class="badge chain">${ICON.store}${esc(chainOf(s).name)}</span>` : chainOf(s).name ? `<span class="badge">${esc(chainOf(s).name)}</span>` : ''}${tierBadge(s)}<span class="badge ${s.st === 'winback' ? 'winback' : ''}">${t(s.st)}</span>${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : rk ? `<span class="badge">${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">${ICON.check}${t('confirmed')} · ${t('nextCheck', { d: fmtDate(ci.next) })}</span>` : ci.due ? `<span class="badge winback">${t('followDue')}</span>` : ''}${s.f.map(f => `<span class="badge flag">${t('flag_' + f)}</span>`).join('')}</div>
     ${ci.covered ? `<button type="button" class="btn sm undo-btn" data-act="unconfirm" data-id="${id}">${ICON.undo}${t('undoConfirm')}</button>` : ''}
     <div class="sd-addr"><div><b>${esc(s.a)}</b><span>${esc(s.c)}, CA · ${esc(regName(regionOf(s)))} · ${esc(locQ)}</span></div><button type="button" class="icon-btn" data-copy="${esc(fullAddr(s))}" aria-label="${t('copyAddrOne')}">${ICON.copy}</button></div>
     <div class="btn-row"><a class="btn sm primary" href="${gUrl(s)}" target="_blank" rel="noopener">${ICON.nav}Google Maps</a><a class="btn sm" href="${aUrl(s)}" target="_blank" rel="noopener">${t('appleMaps')}</a><a class="btn sm" href="${gSearch(s)}" target="_blank" rel="noopener">${ICON.pin}${t('viewPlace')}</a><a class="btn sm" href="${osmUrl(s)}" target="_blank" rel="noopener">OpenStreetMap</a></div>
@@ -1227,21 +2166,18 @@ function openStore(id) {
     ${pc.change != null ? `<div class="muted">${fmtN(pc.er, 2)} → ${fmtN(pc.rr, 2)} ${t('perWeek')} · <span class="${pc.change >= 0 ? 'up' : 'down'}">${pc.change >= 0 ? t('trendUp') : t('trendDown')}</span></div>` : ''}
     <div class="sd-sec"><h3>${t('moneyTitle')}</h3><div class="task-i ${gap.great ? 'soft' : ''}">${ICON.money}<div>${esc(improveLine(s))}<div class="muted" style="margin-top:4px">${t('moneyRule', { q: TARGET_Q, y: TARGET_Y })}</div></div></div></div>
     <div class="sd-sec"><h3>${t('tasks')}</h3><div class="tasks">${tasks.length ? tasks.map(x => `<div class="task-i${x.strong ? '' : ' soft'}">${x.strong ? ICON.eye : ICON.plus}<div>${esc(x.txt)}</div></div>`).join('') : `<div class="muted">${t('noTasks')}</div>`}</div></div>
-    <div class="sd-sec"><h3>${t('notes')}</h3><form id="metaForm">
-      <label class="fld">${t('buyer')}<input type="text" id="mBuyer" maxlength="80" value="${esc(meta.buyer || '')}"></label>
-      <label class="fld">${t('phone')}<input type="tel" id="mPhone" maxlength="30" value="${esc(meta.phone || '')}" autocomplete="tel"></label>
-      ${meta.phone ? `<div class="muted" style="margin:-4px 0 10px">${ICON.phone.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px"')} <a href="tel:${esc(String(meta.phone).replace(/[^\d+]/g, ''))}" style="color:var(--red2)">${esc(meta.phone)}</a></div>` : ''}
-      <label class="fld">${t('bestDay')}<input type="text" id="mDay" maxlength="60" value="${esc(meta.day || '')}"></label>
-      <label class="fld">${t('note')}<textarea id="mNote" maxlength="1000">${esc(meta.note || '')}</textarea></label>
+    <div class="sd-sec"><h3>${t('ctSheetT')}</h3>${meta.phone ? `<div class="btn-row" style="margin-bottom:10px"><a class="btn sm primary" href="${telHref(meta.phone)}">${ICON.phone}${esc(meta.phone)}</a><a class="btn sm" href="${smsHref(meta.phone)}">${t('ctText')}</a>${followState(meta).l ? `<span class="badge ${followState(meta).k === 'soon' ? '' : 'winback'}" style="align-self:center">${esc(followState(meta).l)}</span>` : ''}</div>` : ''}<form id="metaForm">${contactFormHtml(meta)}
+      ${meta.ctAt ? `<div class="muted" style="margin:-2px 0 10px">${t('ctUpdated')} ${nameHtml(meta.ctBy || '—', true, meta.ctById)} · ${ago(meta.ctAt)}</div>` : ''}
       <button class="btn sm" type="submit">${t('save')}</button></form></div>
     ${s.p.length ? `<div class="sd-sec"><h3>${t('product')}</h3><table class="ptable"><thead><tr><th>${t('product')}</th><th>${t('storeRecent')}</th><th>2026</th></tr></thead><tbody>${[...s.p].sort((a, b) => b[2] - a[2]).map(([p, r, y]) => `<tr><td>${esc(p)}</td><td class="r${r < 0 ? ' neg' : ''}">${fmtC(r)}</td><td class="r${y < 0 ? ' neg' : ''}">${fmtC(y)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <div class="sd-sec"><h3>${t('history')}</h3><div class="hist">${hist.length ? hist.slice(0, 20).map(v => `<div><b>${esc(outcomeLabel(v))}</b>${v.cases ? ' · ' + fmtC(v.cases) : ''} · ${nameHtml(v.rep_name, false)} · ${new Date(v.created_at).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${noteText(v) ? `<div class="muted">${esc(noteText(v))}</div>` : ''}</div>`).join('') : `<div class="muted">${t('never')}</div>`}</div></div>
+    <div class="sd-sec"><h3>${t('history')}</h3><div class="hist">${hist.length ? hist.slice(0, 20).map(v => `<div><b>${esc(outcomeLabel(v))}</b>${v.cases ? ' · ' + fmtC(v.cases) : ''} · ${nameHtml(v.rep_name, false, v.rep_id)} · ${new Date(v.created_at).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${actDetail(v) ? `<div class="muted">${actDetail(v)}</div>` : ''}${(actOf(v)?.fbSteps || []).map(st => `<div class="fb-hist">${ICON.check}${t('fbStep_' + st.k)} · ${esc(st.by)} · ${ago(st.at)}</div>`).join('')}${noteText(v) ? `<div class="muted">${esc(noteText(v))}</div>` : ''}</div>`).join('') : `<div class="muted">${t('never')}</div>`}</div></div>
     <div class="sd-sec"><h3>${t('mapPin')}</h3><div class="btn-row"><button class="btn sm" type="button" data-act="place" data-id="${id}">${t('placePin')}</button>${ll(id) ? `<button class="btn sm" type="button" data-act="drag" data-id="${id}">${t('movePin')}</button>` : ''}</div></div>
-    <div class="sticky-acts"><button class="btn" type="button" data-act="${inR ? 'unroute' : 'route'}" data-id="${id}">${inR ? ICON.check + t('inRoute') : '+ ' + t('addToRoute')}</button><button class="btn ok" type="button" data-act="visit" data-id="${id}">${ICON.check}${t('markVisited')}</button></div>`;
+    <div class="sticky-acts"><button class="btn" type="button" data-act="${inR ? 'unroute' : 'route'}" data-id="${id}">${inR ? ICON.check + t('inRoute') : '+ ' + t('addToRoute')}</button><button class="btn warn" type="button" data-act="unsure" data-id="${id}">${ICON.eye}${t('kUnsureShort')}</button><button class="btn ok" type="button" data-act="visit" data-id="${id}">${ICON.check}${t('markVisited')}</button></div>`;
   $('#sheet').hidden = false; $('#scrim').hidden = false;
   $('#sheetBody').scrollTop = 0;
   miniMap('sheetMini', id);
-  $('#metaForm').onsubmit = e => { e.preventDefault(); api.saveMeta(id, { buyer: $('#mBuyer').value.trim(), phone: $('#mPhone').value.trim(), day: $('#mDay').value.trim(), note: $('#mNote').value.trim() }).then(() => { toast(t('saved')); openStore(id); }); };
+  bindContactForm($('#metaForm'));
+  $('#metaForm').onsubmit = async e => { e.preventDefault(); if (await saveContactFrom(id, $('#metaForm'))) { openStore(id); if (state.tab === 'team') renderContacts(); } };
   const c = ll(id);
   if (c && map) { updateMarker(id); if (window.innerWidth >= 1024) map.panTo(c); }
   $$('.row').forEach(r => r.classList.toggle('sel', r.dataset.open === id));
@@ -1255,28 +2191,174 @@ function closeSheet() {
 }
 
 /* ---------- visit modal ---------- */
-function visitModal(id) {
+/* ---------- log a visit: sale, swap, check-in, new lead, not sure, no sale, closed.
+   DB outcome stays one of order/noorder/followup/closed; the kind and product detail live on meta row act:<visitId> (order:<visitId> for sales, which QuickBooks reads). */
+const KINDS = { sale: 'order', swap: 'noorder', checkin: 'noorder', lead: 'followup', unsure: 'closed', nosale: 'noorder', closed: 'closed' };
+const KIND_TAG = { swap: '#swap', checkin: '#checkin', lead: '#lead', unsure: '#unsure' };
+const UNSURE_REASONS = ['price', 'shelf', 'ask', 'samples', 'supplier', 'slow', 'other'];
+const actOf = v => { const m = state.meta['order:' + v.id]; return m && !m.deleted ? m : null; };
+const kindOf = v => { const m = actOf(v); if (m && m.kind) return m.kind; const n = String(v.note || ''); for (const [k, tg] of Object.entries(KIND_TAG)) if (n.startsWith(tg)) return k; if (isRecheck(v)) return 'recheck'; return { order: 'sale', noorder: 'nosale', followup: 'followup', closed: 'closed' }[v.outcome] || v.outcome; };
+const itemsTxt = o => Object.entries(o || {}).filter(([, n]) => n > 0).map(([k, n]) => n + ' × ' + skuName(k)).join(', ');
+function actDetail(v, html = true) {   // one-line product detail for feeds, CSV and the store history
+  const m = actOf(v); if (!m) return '';
+  const E = html ? esc : x => x, out = [];
+  if (m.rating) out.push((html ? `<span class="stars-sm ${m.rating <= 3 ? 'low' : 'high'}">${'★'.repeat(m.rating)}<i>${'★'.repeat(5 - m.rating)}</i></span>` : m.rating + '/5 stars') + (m.fb ? ' ' + E('“' + m.fb + '”') : ''));
+  if (m.items && Object.keys(m.items).length) out.push(t('wBrought') + ': ' + E(itemsTxt(m.items)));
+  if (m.swapOut && Object.keys(m.swapOut).length) out.push(t('wOut') + ': ' + E(itemsTxt(m.swapOut)));
+  if (m.swapIn && Object.keys(m.swapIn).length) out.push(t('wIn') + ': ' + E(itemsTxt(m.swapIn)));
+  if (m.expired && Object.keys(m.expired).length) { const ev = expValue(m); out.push(t('exShort') + ': ' + E(Object.entries(m.expired).map(([k, n]) => n + ' ' + (m.expUnit === 'item' ? t('itemsWord') : t('casesWord')) + ' ' + skuName(k)).join(', ')) + (ev.val ? ' · −' + fmtMoney2(ev.val) : '')); }
+  if (m.stock) out.push(t('wStock') + ': ' + t('stock_' + m.stock));
+  if (m.reasons && m.reasons.length) out.push(t('wWhy') + ': ' + m.reasons.map(r => t('why_' + r)).join(', '));
+  if (m.interest && m.interest.length) out.push(t('wInterest') + ': ' + E(m.interest.map(skuName).join(', ')));
+  if (m.contact && (m.contact.name || m.contact.phone)) out.push(t('wContact') + ': ' + E([m.contact.name, m.contact.phone].filter(Boolean).join(' · ')));
+  if (m.sample) out.push(t('wSample'));
+  return out.join(html ? '<br>' : ' | ');
+}
+function visitModal(id, start) {
   const s = BYID[id];
-  const outs = [['order', t('oOrder')], ['noorder', t('oNoOrder')], ['followup', t('oFollow')], ['closed', t('oClosed')]];
-  let pick = 'order';
+  const kinds = [['sale', t('kSale'), ICON.money], ['swap', t('kSwap'), ICON.undo], ['checkin', t('kCheckin'), ICON.check], ['lead', t('kLead'), ICON.plus], ['nosale', t('kNoSale'), ICON.minus], ['closed', t('kClosed'), ICON.store]];
+  let pick = start || 'sale';
+  const usual = [...s.p].filter(p => p[2] > 0).sort((a, b) => b[2] - a[2]).map(p => p[0]);
+  const rest = PRODUCTS.map(p => p[0]).filter(p => !usual.includes(p));
+  const row = p => `<div class="sku" data-sku="${esc(p)}"><span class="sku-n">${esc(skuName(p))}<small>${esc(skuPack(p))}${priceOf(p) != null ? ' · ' + fmtMoney2(priceOf(p)) : ''}</small></span><span class="step"><button type="button" class="st-m" aria-label="-">${ICON.minus}</button><input type="number" inputmode="numeric" min="0" step="1" value="" placeholder="0" aria-label="${esc(p)}"><button type="button" class="st-p" aria-label="+">${ICON.plus}</button></span></div>`;
+  const box = (bid, title, hint) => `<div class="sku-box" id="${bid}"><div class="sku-head"><b>${title}</b><span class="muted tot"></span></div>${hint ? `<p class="hint" style="margin:-4px 0 8px">${hint}</p>` : ''}
+      ${usual.length ? `<div class="sku-group">${t('usualProducts')}</div>${usual.map(row).join('')}` : ''}
+      <details class="sku-more"${usual.length ? '' : ' open'}><summary>${t('moreProducts', { n: rest.length })}</summary>${rest.map(row).join('')}</details></div>`;
+  const chipsP = (cls) => `<div class="pick-chips ${cls}">${usual.concat(rest).slice(0, 14).map(p => `<button type="button" class="chip" data-int="${esc(p)}">${esc(skuName(p))}</button>`).join('')}</div>`;
+  const m0 = state.meta[id] || {};
+  const contactFlds = pre => `<div class="ct-grid"><label class="fld">${t('ctName')}<input type="text" id="${pre}Name" maxlength="80" value="${esc(m0.buyer || '')}"></label><label class="fld">${t('phone')}<input type="tel" id="${pre}Phone" maxlength="30" inputmode="tel" value="${esc(m0.phone || '')}"></label></div>
+      <label class="fld">${t('ctBest')}<select id="${pre}Best"><option value="">—</option>${CT_TIMES.map(r => `<option value="${r}"${m0.best === r ? ' selected' : ''}>${t('ctTime_' + r)}</option>`).join('')}</select></label>`;
   $('#modalCard').innerHTML = `<h2>${t('outcomeTitle', { s: esc(s.n) })}</h2>
-    <div class="opts">${outs.map(([k, l]) => `<button type="button" data-o="${k}" class="${k === pick ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
-    <label class="fld">${t('casesOrdered')}<input type="number" id="vCases" inputmode="decimal" min="0" step="0.5"></label>
-    <label class="fld">${t('visitNote')}<textarea id="vNote" maxlength="500"></textarea></label>
-    <p class="hint">${t('confirmHint', { d: cycleDays() })}</p>
+    <div class="opts kinds">${kinds.map(([k, l, ic]) => `<button type="button" data-o="${k}" class="${k === pick ? 'on' : ''}">${ic}<span>${esc(l)}</span></button>`).join('')}</div>
+    <button type="button" class="btn unsure-big${pick === 'unsure' ? ' on' : ''}" data-o="unsure">${ICON.eye}<span><b>${t('kUnsure')}</b><small>${t('kUnsureSub')}</small></span></button>
+    <div data-for="sale">${box('boxSale', t('wBroughtT'), t('wBroughtH'))}
+      <details class="sku-also"><summary>${t('wAlsoSwap')}</summary>${box('boxOut2', t('wOutT'))}</details></div>
+    <div data-for="swap">${box('boxOut', t('wOutT'), t('wOutH'))}${box('boxIn', t('wInT'), t('wInH'))}</div>
+    <div data-for="checkin"><label class="fld">${t('wStockT')}</label><div class="opts stock">${['full', 'ok', 'low', 'empty'].map(k => `<button type="button" data-stock="${k}">${t('stock_' + k)}</button>`).join('')}</div></div>
+    <div data-for="lead"><p class="hint">${t('wLeadH')}</p>${contactFlds('ld')}<label class="fld">${t('wInterestT')}</label>${chipsP('ld')}<label class="chk" style="margin-bottom:10px"><input type="checkbox" id="ldSample"> <span>${t('wSampleT')}</span></label></div>
+    <div data-for="unsure"><p class="hint unsure-h">${t('wUnsureH')}</p><label class="fld">${t('wWhyT')}</label><div class="pick-chips why">${UNSURE_REASONS.map(r => `<button type="button" class="chip" data-why="${r}">${t('why_' + r)}</button>`).join('')}</div>
+      <label class="fld">${t('wInterestT')}</label>${chipsP('us')}${contactFlds('us')}</div>
+    <details class="sku-exp" id="expWrap"><summary>${ICON.trash}<span>${t('exT')}</span><span class="muted tot" id="expTot"></span></summary>
+      <p class="hint" style="margin:6px 0 8px">${t('exH')}</p>
+      <div class="mini-seg exp-unit"><button type="button" data-eu="case" class="on">${t('exCases')}</button><button type="button" data-eu="item">${t('exItems')}</button></div>
+      ${box('boxExp', t('exCount'))}</details>
+    <div class="fb-box" id="fbBox"><div class="fb-h"><b>${t('fbT')}</b><span class="muted" id="fbLbl">${t('fbPick')}</span></div>
+      <div class="stars" role="radiogroup" aria-label="${t('fbT')}">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="star" data-star="${n}" role="radio" aria-checked="false" aria-label="${n}">${ICON.star}</button>`).join('')}</div>
+      <textarea id="fbText" maxlength="500" placeholder="${t('fbPh')}"></textarea></div>
+    <label class="fld"><span id="noteLbl">${t('visitNote')}</span><textarea id="vNote" maxlength="500"></textarea></label>
+    <p class="hint" id="vHint"></p>
     <div class="btn-row"><button type="button" class="btn ghost" id="vCancel">${t('cancel')}</button><button type="button" class="btn ok" id="vSave" style="flex:1">${ICON.check}${t('logVisit')}</button></div>`;
   $('#modal').hidden = false;
-  $$('#modalCard [data-o]').forEach(b => b.onclick = () => { pick = b.dataset.o; $$('#modalCard [data-o]').forEach(x => x.classList.toggle('on', x === b)); });
+  const MC = $('#modalCard');
+  const qtyOf = bid => { const o = {}; $$('#' + bid + ' .sku').forEach(el => { const n = Math.max(0, Math.round(+el.querySelector('input').value || 0)); if (n) o[el.dataset.sku] = n; }); return o; };
+  let expUnit = 'case', stars = 0;
+  const upd = () => ['boxSale', 'boxOut2', 'boxOut', 'boxIn', 'boxExp'].forEach(bid => {
+    let cases = 0, amt = 0, priced = true;
+    $$('#' + bid + ' .sku').forEach(el => { const n = Math.max(0, Math.round(+el.querySelector('input').value || 0)); cases += n; const pr = priceOf(el.dataset.sku); if (n && pr == null) priced = false; amt += n * (pr || 0); el.classList.toggle('has', n > 0); });
+    if (bid === 'boxExp') { const ev = expValue({ expired: qtyOf('boxExp'), expUnit }); $('#expTot').textContent = cases ? `${fmtC(cases)} ${expUnit === 'case' ? t('casesWord') : t('itemsWord')}${ev.val ? ' · −' + fmtMoney2(ev.val) + (ev.priced ? '' : '+') : ''}` : ''; return; }
+    const tot = $('#' + bid + ' .tot'); if (tot) tot.textContent = cases ? `${fmtC(cases)} ${t('casesWord')}${bid === 'boxSale' && amt ? ' · ' + fmtMoney2(amt) + (priced ? '' : '+') : ''}` : '';
+  });
+  MC.addEventListener('click', e => {
+    const b2 = e.target.closest('.st-m,.st-p');
+    if (b2) { const inp = b2.parentElement.querySelector('input'); inp.value = Math.max(0, (+inp.value || 0) + (b2.classList.contains('st-p') ? 1 : -1)) || ''; upd(); return; }
+    const c = e.target.closest('[data-int],[data-why]'); if (c) { c.classList.toggle('on'); return; }
+    const sr = e.target.closest('[data-star]'); if (sr) { stars = +sr.dataset.star; $$('#modalCard [data-star]').forEach(x => { const on = +x.dataset.star <= stars; x.classList.toggle('on', on); x.setAttribute('aria-checked', +x.dataset.star === stars); }); $('#fbBox').className = 'fb-box ' + (stars <= 3 ? 'low' : 'high'); $('#fbLbl').textContent = t('fbS' + stars); $('#fbText').placeholder = stars <= 3 ? t('fbPhLow') : t('fbPh'); return; }
+    const eu = e.target.closest('[data-eu]'); if (eu) { expUnit = eu.dataset.eu; $$('#modalCard [data-eu]').forEach(x => x.classList.toggle('on', x === eu)); upd(); return; }
+    const st = e.target.closest('[data-stock]'); if (st) { $$('#modalCard [data-stock]').forEach(x => x.classList.toggle('on', x === st)); return; }
+    const o = e.target.closest('[data-o]'); if (o) setKind(o.dataset.o);
+  });
+  MC.addEventListener('input', upd);
+  function setKind(k) {
+    pick = k;
+    $$('#modalCard [data-o]').forEach(x => x.classList.toggle('on', x.dataset.o === k));
+    $$('#modalCard [data-for]').forEach(x => { x.hidden = x.dataset.for !== k; });
+    $('#expWrap').hidden = ['lead', 'unsure', 'closed'].includes(k);
+    $('#noteLbl').textContent = k === 'unsure' ? t('wUnsureNote') : k === 'lead' ? t('wLeadNote') : t('visitNote');
+    $('#vHint').textContent = k === 'unsure' ? t('wUnsureHint') : COVER_OUTCOMES.has(KINDS[k]) ? t('confirmHint', { d: cycleDays() }) : '';
+    $('#vSave').className = 'btn ' + (k === 'unsure' ? 'warn' : 'ok'); $('#vSave').innerHTML = (k === 'unsure' ? ICON.eye + t('wSendBoss') : ICON.check + t('logVisit'));
+    delete $('#vSave').dataset.warned;
+  }
+  setKind(pick);
   $('#vCancel').onclick = () => { $('#modal').hidden = true; };
   $('#vSave').onclick = async () => {
+    upd();
+    const note = $('#vNote').value.trim(), rec = { kind: pick };
+    if (pick === 'sale') { rec.items = qtyOf('boxSale'); const so = qtyOf('boxOut2'); if (Object.keys(so).length) rec.swapOut = so; }
+    if (pick === 'swap') { rec.swapOut = qtyOf('boxOut'); rec.swapIn = qtyOf('boxIn'); }
+    if (pick === 'checkin') { const st = $('#modalCard [data-stock].on'); if (st) rec.stock = st.dataset.stock; }
+    if (pick === 'lead' || pick === 'unsure') {
+      const pre = pick === 'lead' ? 'ld' : 'us';
+      rec.interest = $$(`#modalCard .pick-chips.${pre} .on`).map(x => x.dataset.int);
+      rec.contact = { name: $('#' + pre + 'Name').value.trim(), phone: fmtPhone($('#' + pre + 'Phone').value), best: $('#' + pre + 'Best').value };
+      if (pick === 'lead') rec.sample = $('#ldSample').checked;
+      if (pick === 'unsure') { rec.reasons = $$('#modalCard [data-why].on').map(x => x.dataset.why); rec.status = 'open'; }
+    }
+    if (!$('#expWrap').hidden) { const ex = qtyOf('boxExp'); if (Object.keys(ex).length) { rec.expired = ex; rec.expUnit = expUnit; } }
+    const total = Object.values(rec.items || {}).reduce((a2, n) => a2 + n, 0);
+    const warn = msg => { if ($('#vSave').dataset.warned) return true; $('#vSave').dataset.warned = '1'; toast(msg); return false; };
+    if (!stars) { toast(t('fbNeed')); $('#fbBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); $('#fbBox').classList.add('shake'); setTimeout(() => $('#fbBox')?.classList.remove('shake'), 600); return; }
+    rec.rating = stars; const fbt = $('#fbText').value.trim(); if (fbt) rec.fb = fbt; if (stars <= 3) rec.fbStatus = 'new';
+    if (pick === 'sale' && !total && !warn(t('noLinesWarn'))) return;
+    if (pick === 'swap' && !Object.keys(rec.swapIn).length && !Object.keys(rec.swapOut).length && !warn(t('wSwapWarn'))) return;
+    if (pick === 'unsure' && !rec.reasons.length && !note && !warn(t('wUnsureWarn'))) return;
     $('#vSave').disabled = true;
-    const v = await api.addVisit(id, pick, $('#vCases').value, $('#vNote').value.trim());
+    const v = await api.addVisit(id, KINDS[pick], pick === 'sale' ? (total || null) : null, ((KIND_TAG[pick] || '') + ' ' + note).trim());
+    await api.saveMeta('order:' + v.id, Object.assign(rec, { order: pick === 'sale' && total > 0, visit: v.id, store: id, at: v.created_at, rep: v.rep_name, rep_id: v.rep_id }));
+    // keep the contacts directory in step with leads and not-sure visits
+    if ((pick === 'lead' || pick === 'unsure') && (rec.contact.name || rec.contact.phone)) {
+      const mm = state.meta[id] || {}, stamp = new Date().toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric' });
+      const line = `${stamp} · ${state.user.name || '—'}: ${pick === 'unsure' ? t('kUnsure') : t('kLead')}${rec.reasons?.length ? ' (' + rec.reasons.map(r => t('why_' + r)).join(', ') + ')' : ''}${note ? ' · ' + note : ''}`;
+      await api.saveMeta(id, { buyer: rec.contact.name || mm.buyer || '', phone: rec.contact.phone || mm.phone || '', best: rec.contact.best || mm.best || '', ctRole: mm.ctRole || (pick === 'lead' ? 'buyer' : 'owner'),
+        follow: mm.follow || new Date(Date.now() + (pick === 'unsure' ? 2 : 7) * DAY).toLocaleDateString('en-CA'), needs: (line + (mm.needs ? '\n' + mm.needs : '')).slice(0, 1000), ctBy: state.user.name || '—', ctById: state.user.id, ctAt: new Date().toISOString() });
+    }
     $('#modal').hidden = true;
     refresh();
     if (state.sel === id) openStore(id);
-    toast(COVER_OUTCOMES.has(pick) ? t('visitSaved') : t('attemptSaved'), { label: t('undo'), fn: async () => { await api.delVisit(v); refresh(); if (state.sel === id) openStore(id); toast(t('undone')); } });
+    const covers = COVER_OUTCOMES.has(KINDS[pick]);
+    if (covers) { SFX.play('complete'); celebrate(); } else if (pick === 'unsure') SFX.play('team-complete');
+    toast(pick === 'unsure' ? t('wUnsureSaved') : covers ? t('visitSaved') : t('attemptSaved'), { label: t('undo'), fn: async () => { await api.delVisit(v); if (state.meta['order:' + v.id]) await api.saveMeta('order:' + v.id, { deleted: true }); refresh(); if (state.sel === id) openStore(id); toast(t('undone')); } });
   };
 }
+/* ---------- "not sure" queue: store owner undecided, a boss looks into it */
+const unsureOpen = () => state.visits.filter(v => kindOf(v) === 'unsure').map(v => ({ v, m: actOf(v) || {} })).filter(x => !x.m.status || x.m.status === 'open' || x.m.status === 'claimed').sort((a, b) => b.v.created_at.localeCompare(a.v.created_at));
+function renderUnsure() {
+  const el = $('#unsureCard'); if (!el) return;
+  const list = unsureOpen(), adm = canAdmin();
+  el.hidden = !list.length && !adm;
+  el.innerHTML = `<div class="card-h"><h2>${ICON.eye}<span>${t('uqTitle')}</span>${list.length ? `<span class="badge winback">${list.length}</span>` : ''}</h2></div>
+    <p class="hint" style="margin-top:-4px">${t('uqLede')}</p>
+    <div class="uq-list">${list.length ? list.map(({ v, m }) => { const s = BYID[v.store_id]; if (!s) return ''; const c = m.contact || {}, mm = state.meta[s.id] || {}, ph = c.phone || mm.phone;
+      return `<div class="uq-row${m.status === 'claimed' ? ' claimed' : ''}">
+        <div class="uq-top">${isBig(s) ? logoImg(chainOf(s).name, 'ct-logo') : `<span class="ct-ico">${ICON.store}</span>`}<div class="ct-main"><b>${esc(s.n)}</b><span class="muted">${esc(fullAddr(s))}</span><span>${nameHtml(v.rep_name, true, v.rep_id)} · ${ago(v.created_at)}</span></div></div>
+        ${m.reasons?.length ? `<div class="pick-chips">${m.reasons.map(r => `<span class="chip on sm">${t('why_' + r)}</span>`).join('')}</div>` : ''}
+        ${noteText(v) ? `<div class="ct-needs"><b>${t('wUnsureNote')}</b><div>${esc(noteText(v))}</div></div>` : ''}
+        <div class="ct-lines">${m.interest?.length ? `<div>${ICON.bag}<span>${t('wInterest')}: ${esc(m.interest.map(skuName).join(', '))}</span></div>` : ''}
+          ${c.name || ph ? `<div>${ICON.phone}<span>${esc(c.name || mm.buyer || '')}${ph ? ` · <a href="${telHref(ph)}">${esc(ph)}</a>` : ''}${c.best ? ' · ' + t('ctTime_' + c.best) : ''}</span></div>` : ''}
+          <div>${ICON.money}<span>${esc(topProducts(s, 2).join(', ') || '—')} · ${fmtC(s.y)} ${t('ctCases2026')}</span></div>
+          ${m.status === 'claimed' && m.claim ? `<div>${ICON.nav}<span>${t('uqClaimed', { r: nameHtml(m.claim.by, true, m.claim.id) })} · ${ago(m.claim.at)}</span></div>` : ''}</div>
+        <div class="btn-row">${ph ? `<a class="btn sm primary" href="${telHref(ph)}">${ICON.phone}${t('ctCall')}</a>` : ''}<a class="btn sm" href="${gUrl(s)}" target="_blank" rel="noopener">${ICON.nav}${t('ctDirections')}</a>
+          ${adm ? `${m.status !== 'claimed' ? `<button type="button" class="btn sm" data-uq="claim" data-v="${v.id}">${t('uqGo')}</button>` : ''}<button type="button" class="btn sm ok" data-uq="won" data-v="${v.id}">${ICON.check}${t('uqWon')}</button><button type="button" class="btn sm ghost" data-uq="lost" data-v="${v.id}">${t('uqLost')}</button>` : ''}
+          <button type="button" class="btn sm ghost" data-open="${s.id}">${t('ctOpen')}</button></div></div>`; }).join('') : `<div class="empty-st">${t('uqEmpty')}</div>`}</div>`;
+}
+async function unsureAct(kind, vid) {
+  const v = state.visits.find(x => x.id === vid); if (!v || !canAdmin()) return;
+  const me = { by: state.user.name || '—', id: state.user.id, at: new Date().toISOString() };
+  if (kind === 'claim') { await api.saveMeta('order:' + vid, { kind: 'unsure', status: 'claimed', claim: me }); renderUnsure(); toast(t('uqClaimedT')); return; }
+  $('#modalCard').innerHTML = `<h2>${kind === 'won' ? t('uqWon') : t('uqLost')}</h2><p class="hint" style="margin-top:-4px">${esc(BYID[v.store_id]?.n || '')}</p>
+    <label class="fld">${t('uqResNote')}<textarea id="uqNote" maxlength="500" placeholder="${kind === 'won' ? t('uqWonPh') : t('uqLostPh')}"></textarea></label>
+    <div class="btn-row"><button type="button" class="btn ghost" id="uqC">${t('cancel')}</button><button type="button" class="btn ${kind === 'won' ? 'ok' : 'primary'}" id="uqS" style="flex:1">${kind === 'won' ? t('uqWonGo') : t('save')}</button></div>`;
+  $('#modal').hidden = false;
+  $('#uqC').onclick = () => { $('#modal').hidden = true; };
+  $('#uqS').onclick = async () => {
+    await api.saveMeta('order:' + vid, { kind: 'unsure', status: kind, resolved: Object.assign(me, { note: $('#uqNote').value.trim() }) });
+    $('#modal').hidden = true; renderUnsure(); renderWork();
+    if (kind === 'won') visitModal(v.store_id, 'sale'); else toast(t('saved'));
+  };
+}
+const skuName = p => p.replace(/\s*\(.*\)\s*$/, '');
+const skuPack = p => (p.match(/\(([^)]*)\)/) || [, ''])[1];
+const fmtMoney2 = n => Number(n).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2 });
+const orderOf = v => { const m = state.meta['order:' + v.id]; return m && m.order && !m.deleted ? m : null; };
 
 /* ---------- undo confirmed / not sure ---------- */
 function unconfirmModal(id) {
@@ -1284,7 +2366,7 @@ function unconfirmModal(id) {
   const mine = v.rep_id === state.user.id;
   let pick = mine && Date.now() - new Date(v.created_at).getTime() < DAY ? 'remove' : 'unsure';
   $('#modalCard').innerHTML = `<h2>${t('undoTitle', { s: esc(s.n) })}</h2>
-    <p class="hint" style="margin-top:-6px">${t('undoInfo', { r: nameHtml(v.rep_name, false), w: ago(v.created_at) })}</p>
+    <p class="hint" style="margin-top:-6px">${t('undoInfo', { r: nameHtml(v.rep_name, false, v.rep_id), w: ago(v.created_at) })}</p>
     <div class="opts" style="grid-template-columns:1fr">
       ${mine ? `<button type="button" data-u="remove" class="${pick === 'remove' ? 'on' : ''}">${t('undoRemove')}</button>` : ''}
       <button type="button" data-u="unsure" class="${pick === 'unsure' ? 'on' : ''}">${t('undoUnsure')}</button>
@@ -1309,6 +2391,7 @@ function unconfirmModal(id) {
 function action(act, id) {
   if (act === 'open') { openStore(id); return; }
   if (act === 'visit') { visitModal(id); return; }
+  if (act === 'unsure') { visitModal(id, 'unsure'); return; }
   if (act === 'unconfirm') { unconfirmModal(id); return; }
   if (act === 'route') { addToRoute([id]); refresh(); if (state.sel === id) openStore(id); toast('+ ' + BYID[id].n); return; }
   if (act === 'unroute') { state.route.ids = state.route.ids.filter(x => x !== id); saveRoute(); refresh(); if (state.sel === id) openStore(id); return; }
@@ -1319,7 +2402,9 @@ function action(act, id) {
 
 /* ---------- navigation ---------- */
 function go(tab) {
-  if (!['map', 'route', 'priority', 'revenue', 'team'].includes(tab)) tab = 'map';
+  if (!['map', 'route', 'chains', 'priority', 'revenue', 'team', 'admin'].includes(tab)) tab = 'map';
+  if (tab === 'admin' && !canAdmin()) tab = 'team';
+  if (state.tab !== tab && state.sel) closeSheet();
   state.tab = tab;
   $$('.view').forEach(v => { v.hidden = v.dataset.view !== tab; });
   $$('.nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
@@ -1329,9 +2414,11 @@ function go(tab) {
   if (map) drawZones();
   if (tab === 'map') { renderList(); drawRouteLayer(state.route.ids.length ? lastRoute : null); }
   if (tab === 'priority') renderPriority();
+  if (tab === 'chains') renderChains();
   if (tab === 'revenue') renderRevenue();
-  if (tab === 'team') { renderTeam(); renderChat(); }
-  renderChatBadge();
+  if (tab === 'team') { renderTeam(); renderChat(); renderQb(); renderContacts(); }
+  if (tab === 'admin') renderAdmin();
+  renderChatBadge(); renderAdminNav();
 }
 function refresh() {
   bump();
@@ -1344,7 +2431,10 @@ function refresh() {
   renderRoute();
   if (state.tab === 'route') syncMarkers([]);
   if (state.tab === 'priority') renderPriority();
+  if (state.tab === 'chains') renderChains();
   if (state.tab === 'revenue') renderRevenue();
+  renderAdminNav();
+  if (state.tab === 'admin') renderAdmin();
   if (state.tab === 'team') { const a = document.activeElement; if (!a || !$('#view-team').contains(a) || a.tagName === 'BUTTON') renderTeam(); else renderQuality(); }
 }
 const refreshSoon = debounce(refresh, 250);
@@ -1376,7 +2466,7 @@ function bind() {
   document.addEventListener('gesturestart', e => { if (!e.target.closest?.('.leaflet-container')) e.preventDefault(); });
   document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !e.target.closest?.('.leaflet-container')) e.preventDefault(); }, { passive: false });
   let lastTap = 0; document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTap < 300 && !e.target.closest?.('.leaflet-container,input,textarea,select')) e.preventDefault(); lastTap = n; }, { passive: false });
-  ['#countyMap', '#countyPri', '#countyRev', '#countyRoute', '#regionBar', '#fPri', '#fMore', '#terrChips', '#cityChips', '#priSeg'].forEach(q => enhanceScroller($(q)));
+  ['#countyMap', '#countyPri', '#countyRev', '#countyRoute', '#countyChains', '#regionBar', '#fPri', '#fMore', '#terrChips', '#cityChips', '#priSeg'].forEach(q => enhanceScroller($(q)));
   document.addEventListener('click', e => {
     const tgt = e.target;
     const tab = tgt.closest('[data-tab]'); if (tab) { closeSheet(); go(tab.dataset.tab); return; }
@@ -1387,8 +2477,18 @@ function bind() {
     const mm = tgt.closest('[data-mini]'); if (mm) { ls.set('miniMode', mm.dataset.mini); $$('[data-mini]').forEach(b => b.classList.toggle('on', b === mm)); if (state.sel) miniMap('sheetMini', state.sel); if (lastRoute?.order[0]) miniMap('nbsMini', lastRoute.order[0], { static: true, zoom: 17 }); return; }
     const cp = tgt.closest('[data-copy]'); if (cp) { copyText(cp.dataset.copy); return; }
     const op = tgt.closest('[data-open]'); if (op) { openStore(op.dataset.open); return; }
+    const chm = tgt.closest('[data-chain-map]'); if (chm) { state.filters.type = 'chain:' + chm.dataset.chainMap; state.filters.region = ''; go('map'); renderFilters(); renderList(); fitStores(filtered().map(x => x.id)); return; }
+    const chr = tgt.closest('[data-chain-route]'); if (chr) { const ids = VIEW().filter(x => chainOf(x).name === chr.dataset.chainRoute && !coverInfo(x.id).covered).map(x => x.id); addToRoute(ids); toast('+ ' + ids.length); go('route'); return; }
+    const chc = tgt.closest('[data-chain]'); if (chc) { state.chainSel = state.chainSel === chc.dataset.chain ? '' : chc.dataset.chain; renderChains(); if (state.chainSel) setTimeout(() => $('#chainDetail').scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return; }
+    const ap = tgt.closest('[data-admper]'); if (ap) { wkState.per = ap.dataset.admper; renderAdmin(); return; }
+    const fbb = tgt.closest('[data-fb]'); if (fbb) { fbAct(fbb.dataset.fb, fbb.dataset.v); return; }
+    const uq = tgt.closest('[data-uq]'); if (uq) { unsureAct(uq.dataset.uq, uq.dataset.v); return; }
+    const sfx = tgt.closest('[data-sfx]'); if (sfx) { SFX.play(sfx.dataset.sfx); if (sfx.dataset.sfx === 'complete') celebrate(); return; }
+    const qd = tgt.closest('[data-qbdl]'); if (qd) { qbAction(qd.dataset.qbdl); return; }
+    if (tgt.closest('#qbGo')) { go('team'); setTimeout(() => $('#qbCard')?.scrollIntoView({ behavior: 'smooth' }), 120); return; }
     const dm = tgt.closest('[data-delmsg]'); if (dm) { api.saveMeta(dm.dataset.delmsg, { deleted: true }).then(renderChat); return; }
     const cty = tgt.closest('[data-county]'); if (cty) { setCounty(cty.dataset.county); return; }
+    if (tgt.closest('#actClear')) { clearActivityModal(); return; }
     if (tgt.closest('#actHide')) { ls.set('actHidden', true); renderActivity(); return; }
     if (tgt.closest('#actShow')) { ls.set('actHidden', false); renderActivity(); return; }
     if (tgt.closest('[data-todo]')) { state.priSeg = 'check'; go('priority'); return; }
@@ -1406,6 +2506,7 @@ function bind() {
   });
   $('#q').addEventListener('input', debounce(e => { state.filters.q = e.target.value; renderList(); }, 150));
   $('#fCity').addEventListener('change', e => { state.filters.city = e.target.value; renderList(); fitStores(); });
+  $('#fType').addEventListener('change', e => { state.filters.type = e.target.value; renderList(); fitStores(); });
   $('#fSort').addEventListener('change', e => { state.filters.sort = e.target.value; if (e.target.value === 'dist' && !state.gps) locate(ok => renderList()); else renderList(); });
   $('#addAllRoute').addEventListener('click', () => { const ids = filtered().filter(s => !coverInfo(s.id).covered).map(s => s.id); addToRoute(ids); toast('+ ' + ids.length); refresh(); });
   $('#listToggle').addEventListener('click', () => { const v = $('#view-map'); v.classList.toggle('list-open'); $('#listToggle span').textContent = v.classList.contains('list-open') ? t('showMap') : t('showList'); if (!v.classList.contains('list-open')) setTimeout(() => map.invalidateSize(), 320); });
@@ -1466,13 +2567,18 @@ function bind() {
     if (e.target.id === 'sOut') { await sb.auth.signOut(); renderTeam(); }
     if (e.target.id === 'sDisc') { ls.set('sync', null); location.reload(); }
     if (e.target.id === 'retryGeo') geoQueueStart(true);
+    if (e.target.id === 'priceImport') { const r = importPrices($('#pricePaste').value); if (!r.n) { toast(t('pasteNone')); return; } await api.saveSetting('prices', r.prices); rankSpenders(); renderTeam(); qbSoon(); toast(t('pasteDone', { n: r.n }) + (r.miss.length ? ' · ' + t('pasteMiss', { list: r.miss.slice(0, 4).join(', ') }) : '')); }
   });
   document.addEventListener('change', e => {
+    if (e.target.dataset && e.target.dataset.pack != null) { const pk = Object.assign({}, state.settings.packs || {}); const n = Math.round(+e.target.value); if (n > 0) pk[e.target.dataset.pack] = n; else delete pk[e.target.dataset.pack]; api.saveSetting('packs', pk).then(() => { bump(); toast(t('saved')); }); return; }
+    if (e.target.id === 'soundOn') { ls.set('sound', e.target.checked); if (e.target.checked) SFX.play('team-complete'); return; }
+    if (e.target.id === 'qbMonth') { $('#qbCard').dataset.month = e.target.value; renderQb(); return; }
+    if (e.target.dataset.qb) { const q = qbSettings(); q[e.target.dataset.qb] = e.target.dataset.qb === 'next' ? +e.target.value : e.target.value.trim(); api.saveSetting('qb', q).then(() => { toast(t('saved')); qbSoon(); }); return; }
     if (e.target.id === 'cycleSel') { api.saveSetting('cycle', +e.target.value); refresh(); renderTeam(); }
     if (e.target.dataset.price != null) {
       const prices = Object.assign({}, state.settings.prices); const v = e.target.value.trim();
       if (v === '') delete prices[e.target.dataset.price]; else prices[e.target.dataset.price] = +v;
-      api.saveSetting('prices', prices).then(() => { rankSpenders(); toast(t('saved')); });
+      api.saveSetting('prices', prices).then(() => { rankSpenders(); qbSoon(); toast(t('saved')); });
     }
   });
   window.addEventListener('hashchange', () => go(location.hash.slice(1)));

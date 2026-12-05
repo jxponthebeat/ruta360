@@ -1,9 +1,9 @@
 /* Ruta360 service worker: the app and the San Joaquin County map work offline. */
-const SHELL = 'ruta360-shell-v9', TILES = 'ruta360-tiles-v2', MAPC = 'ruta360-map-v1';
+const SHELL = 'ruta360-shell-v21', TILES = 'ruta360-tiles-v2', MAPC = 'ruta360-map-v1';
 const MAPS = ['map/california.pmtiles', 'map/region.pmtiles'];
-const FILES = ['./', 'index.html', 'css/app.css?v=9', 'js/app.js?v=9', 'js/i18n.js?v=9', 'data/stores.js?v=9', 'config.js?v=9',
+const FILES = ['./', 'index.html', 'css/app.css?v=21', 'js/app.js?v=21', 'js/i18n.js?v=21', 'data/stores.js?v=21', 'config.js?v=21',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet-heat.js', 'vendor/protomaps-leaflet.js', 'vendor/supabase.js',
-  'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'manifest.webmanifest'];
+  'icons/icon.svg', 'logos/food4less.png', 'logos/ranchosanmiguel.png', 'logos/savemart.png', 'logos/costless.png', 'logos/lasuperior.png', 'logos/foodmaxx.png', 'logos/groceryoutlet.png', 'logos/maxxvalue.png', 'logos/totalwine.png', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'manifest.webmanifest'];
 const mapUrl = f => new URL(f, self.registration.scope).href;
 const blobs = {}; let saving = null;
 

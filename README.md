@@ -8,6 +8,7 @@ A free, open-source HTML app for the El Cejas San Joaquin County sales team. It 
 - **$$$ money-flow target**: each store shows how many more cases it needs to reach the High-tier pace (10+ cases every 13 weeks) and what that works out to per visit.
 - **Offline backup map**: all of California (cities, highways, main roads) plus every street in the three counties, saved on each phone. It switches on by itself when signal drops, or tap the Offline map button.
 - **Team chat** on the Team tab, live for everyone signed in (no extra database setup).
+- **QuickBooks Desktop export** (Team tab, or "Analyze for QuickBooks" on Sales $): workers enter cases per product on each order; at month end the app checks everything (missing prices, orders without products, duplicate exports) and builds `Customers.csv` and `Items.csv` (first time, Excel Advanced Import), `Invoices-YYYY-MM.iif` (File > Utilities > Import > IIF Files) and an organized **Excel monthly report** for the bosses and the accountant. Prices are set once in Team > Prices (or pasted as a list) and sync to everyone.
 - **Priority**, **Sales $** and **Team** tabs, plus a data-quality report. The app is in English and Spanish.
 
 Data comes from the *El Cejas Sales Team Field Guides* for San Joaquin (268 locations), Stanislaus (184) and Sacramento (107) counties: Donaghy order report, 2026 weeks 1–47, 559 locations in all. Nothing was invented. Addresses that can't be found on the map are flagged so someone can place the pin by hand.
@@ -57,3 +58,7 @@ Leaflet 1.9.4 · leaflet.heat · protomaps-leaflet + PMTiles offline map (OpenSt
 
 ---
 **Español (resumen):** Sube la carpeta a un repo **privado** de GitHub y publícalo gratis con Cloudflare Pages o Netlify. Para sincronizar en vivo, crea un proyecto gratis en Supabase, pega `supabase/schema.sql` en el SQL Editor, invita a cada vendedor y copia la URL y la clave *anon* en `config.js`. En iPhone: Safari → Compartir → Agregar a inicio.
+
+## Sound effects
+All sounds are original and are generated live in the browser with the Web Audio API (oscillators, a bell tone and a small reverb). They are not samples and not AI-generated, so there is nothing to license. Sounds: teammate chat, Jesse (golden bell), Genesis (glass chime), Juan (digital blip and sweep), completed visit (achievement fanfare with a burst), teammate completed visit (ding). Turn them on or off and preview them under Team > Preferences.
+To use your own royalty-free files instead, put MP3s in `sounds/` with these names: chat, chat-boss, chat-bossb, chat-dev, complete, team-complete.

@@ -19,7 +19,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700;800&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="css/app.css?v=9">
+<link rel="stylesheet" href="css/app.css?v=21">
 </head>
 <body>
 <div id="app" class="app">
@@ -43,8 +43,10 @@
   <nav class="nav" aria-label="Main">
     <button type="button" data-tab="map"><svg viewBox="0 0 24 24"><path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14"/></svg><span data-i18n="tabMap">Map</span></button>
     <button type="button" data-tab="route"><svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.4 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.6"/></svg><span data-i18n="tabRoute">Route</span></button>
+    <button type="button" data-tab="chains"><svg viewBox="0 0 24 24"><path d="M4 9.5 5.5 4h13L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12v8h13v-8M10 20v-5h4v5"/></svg><span data-i18n="tabChains">Chains</span></button>
     <button type="button" data-tab="priority"><svg viewBox="0 0 24 24"><path d="m12 3 2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7L12 3Z"/></svg><span data-i18n="tabPriority">Priority</span></button>
     <button type="button" data-tab="revenue"><svg viewBox="0 0 24 24"><path d="M4 20V10m6 10V4m6 16v-7m4 7H2"/></svg><span data-i18n="tabRevenue">Sales $</span></button>
+    <button type="button" data-tab="admin" id="adminTab" hidden><svg viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6l-8-3Z"/><path d="m9 12 2 2 4-4"/></svg><span data-i18n="tabAdmin">Admin</span><i class="nav-badge" id="adminBadge" hidden></i></button>
     <button type="button" data-tab="team"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0M16 4.5a3.2 3.2 0 0 1 0 6.3M21 20a6 6 0 0 0-3.5-5.5"/></svg><span data-i18n="tabTeam">Team</span><i class="nav-badge" id="chatBadge" hidden></i></button>
   </nav>
 
@@ -57,6 +59,7 @@
           <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" type="search" autocomplete="off" data-i18n-ph="searchPh" placeholder="Search store, address or product"></div>
           <div class="filters">
             <select id="fCity" aria-label="City"></select>
+            <select id="fType" aria-label="Store type"></select>
             <select id="fSort" aria-label="Sort">
               <option value="y" data-i18n="sortY">Most cases (2026)</option>
               <option value="r" data-i18n="sortR">Most recent cases</option>
@@ -107,7 +110,7 @@
               <label class="opt"><span data-i18n="routeMode">Order by</span>
                 <select id="routeMode"><option value="eff" data-i18n="modeEff">Shortest drive</option><option value="pri" data-i18n="modePri">Priority first</option></select></label>
               <label class="opt"><span data-i18n="includeTiers">Include</span>
-                <select id="routeTiers"><option value="all" data-i18n="allTiers">All tiers</option><option value="hm" data-i18n="highMed">High + Medium</option><option value="h" data-i18n="highOnly">High only</option><option value="wb" data-i18n="winbackOnly">Win-backs only</option></select></label>
+                <select id="routeTiers"><option value="all" data-i18n="allTiers">All tiers</option><option value="hm" data-i18n="highMed">High + Medium</option><option value="h" data-i18n="highOnly">High only</option><option value="wb" data-i18n="winbackOnly">Win-backs only</option><option value="big" data-i18n="bigOnly">Big chains only</option></select></label>
             </div>
           </div>
           <div class="card">
@@ -130,6 +133,17 @@
       </div>
     </section>
 
+    <!-- CHAINS -->
+    <section class="view scroll-view" id="view-chains" data-view="chains" hidden>
+      <div class="page">
+        <h1 data-i18n="chainsTitle">Big chain stores</h1>
+        <p class="lede" id="chainsLede"></p>
+        <div class="chips county-chips" id="countyChains" style="margin-bottom:14px"></div>
+        <div class="chain-grid" id="chainGrid"></div>
+        <div class="card chain-detail" id="chainDetail" hidden></div>
+      </div>
+    </section>
+
     <!-- PRIORITY -->
     <section class="view scroll-view" id="view-priority" data-view="priority" hidden>
       <div class="page">
@@ -149,6 +163,7 @@
         <h1 id="revTitle"></h1>
         <p class="lede" id="revLede"></p>
         <div class="chips county-chips" id="countyRev" style="margin-bottom:14px"></div>
+        <div class="qb-jump card" id="qbJump"></div>
         <div class="kpis" id="kpis"></div>
         <div class="grid2">
           <div class="card"><div class="card-h"><h2 data-i18n="runRate">Weekly run rate</h2></div><div id="runRate"></div></div>
@@ -158,6 +173,7 @@
           <div class="card"><div class="card-h"><h2 data-i18n="byCity">Sales by city</h2></div><div class="bars" id="byCity"></div></div>
           <div class="card"><div class="card-h"><h2 data-i18n="byProduct">Sales by product</h2></div><div class="bars" id="byProduct"></div></div>
         </div>
+        <div class="card"><div class="card-h"><h2 data-i18n="byChain">Sales by chain</h2><span class="muted" data-i18n="cases2026">2026 net cases</span></div><div class="bars" id="byChain"></div></div>
         <div class="card"><div class="card-h"><h2 data-i18n="topStores">Best-performing stores</h2><span class="muted" data-i18n="cases2026">2026 net cases</span></div><div class="bars" id="topStores"></div></div>
         <div class="grid2">
           <div class="card"><div class="card-h"><h2 data-i18n="growth">Biggest growth opportunities</h2></div><div class="rows" id="growth"></div></div>
@@ -170,6 +186,23 @@
     </section>
 
     <!-- TEAM -->
+    <section class="view scroll-view" id="view-admin" data-view="admin" hidden>
+      <div class="page">
+        <div class="adm-head"><div><h1 data-i18n="admTitle">Admin</h1><p class="hint" data-i18n="admLede">Only Jesse, Genesis and Juan see this tab.</p></div><div class="chips scroller" id="admPer"></div></div>
+        <div class="card pulse-card" id="pulseCard"></div>
+        <div class="adm-kpis" id="admKpis"></div>
+        <div class="card fb-card" id="fbCard"></div>
+        <div class="card unsure-card" id="unsureCard"></div>
+        <div class="card sales-card" id="salesCard"></div>
+        <div class="card" id="expCard"></div>
+        <div class="grid2">
+          <div class="card" id="placeCard"></div>
+          <div class="card" id="checkCard"></div>
+        </div>
+        <div class="card work" id="workCard"></div>
+        <div class="card" id="packsCard"></div>
+      </div>
+    </section>
     <section class="view scroll-view" id="view-team" data-view="team" hidden>
       <div class="page">
         <h1 data-i18n="teamTitle">Team, sync and settings</h1>
@@ -178,10 +211,8 @@
           <div class="chat-list" id="chatList" role="log" aria-live="polite"></div>
           <form class="chat-form" id="chatForm" autocomplete="off"><input type="text" id="chatInput" maxlength="500" data-i18n-ph="chatPh" placeholder="Message the team"><button type="submit" class="btn primary" id="chatSend" aria-label="Send"><svg viewBox="0 0 24 24"><path d="m3 11 18-8-8 18-2-8-8-2Z"/></svg></button></form>
         </div>
-        <div class="grid2">
-          <div class="card"><div class="card-h"><h2 data-i18n="liveActivity">Live activity</h2><span class="muted" id="onlineTxt"></span></div><div class="rows" id="feed"></div></div>
-          <div class="card"><div class="card-h"><h2 data-i18n="coverage">Coverage</h2></div><div id="coverage"></div></div>
-        </div>
+        <div class="card contacts" id="contactsCard"></div>
+        <div class="card"><div class="card-h"><h2 data-i18n="coverage">Coverage</h2></div><div id="coverage"></div></div>
         <div class="grid2">
           <div class="card" id="profileCard"></div>
           <div class="card" id="syncCard"></div>
@@ -190,6 +221,7 @@
           <div class="card" id="prefsCard"></div>
           <div class="card" id="addStoreCard"></div>
         </div>
+        <div class="card qb" id="qbCard"></div>
         <div class="card" id="pricesCard"></div>
         <div class="card" id="qualityCard"></div>
       </div>
@@ -211,14 +243,14 @@
 </div>
 
 <noscript><p style="padding:24px;color:#fff">Ruta360 needs JavaScript.</p></noscript>
-<script src="config.js?v=9"></script>
-<script src="data/stores.js?v=9"></script>
+<script src="config.js?v=21"></script>
+<script src="data/stores.js?v=21"></script>
 <script src="data/geo.js" onerror="window.RUTA_GEO=window.RUTA_GEO||{}"></script>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/leaflet-heat.js"></script>
 <script src="vendor/protomaps-leaflet.js"></script>
 <script src="vendor/supabase.js"></script>
-<script src="js/i18n.js?v=9"></script>
-<script src="js/app.js?v=9"></script>
+<script src="js/i18n.js?v=21"></script>
+<script src="js/app.js?v=21"></script>
 </body>
 </html>
