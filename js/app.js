@@ -122,7 +122,15 @@ function rankSpenders() {
 
 /* visits */
 function visitsFor(id) { return state.visits.filter(v => v.store_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at)); }
-function lastCover(id) { return visitsFor(id).find(v => COVER_OUTCOMES.has(v.outcome)); }
+const RECHECK = '#recheck';
+const isRecheck = v => v.outcome === 'closed' && String(v.note || '').startsWith(RECHECK);
+function lastCover(id) {   // newest serviced visit, unless someone marked "not sure" after it
+  for (const v of visitsFor(id)) { if (isRecheck(v)) return null; if (COVER_OUTCOMES.has(v.outcome)) return v; }
+  return null;
+}
+function lastRecheck(id) { const v = visitsFor(id)[0]; return v && isRecheck(v) ? v : null; }
+const outcomeLabel = v => isRecheck(v) ? t('oRecheck') : ({ order: t('oOrder'), noorder: t('oNoOrder'), followup: t('oFollow'), closed: t('oClosed') }[v.outcome] || v.outcome);
+const noteText = v => isRecheck(v) ? String(v.note).slice(RECHECK.length).trim() : (v.note || '');
 function cycleDays() { return +state.settings.cycle || +state.prefs.cycle || 15; }
 function coverInfo(id) {
   const v = lastCover(id);
@@ -149,6 +157,8 @@ function tasksFor(s) {
   const out = [], ci = coverInfo(s.id), tp = topProducts(s).join(', ') || 'Original Michelada Mix';
   const pc = pace(s), g = state.geo[s.id];
   if (ci.due) out.push({ k: 'follow', strong: true, txt: t('tFollow') });
+  const rc = lastRecheck(s.id);
+  if (rc) out.push({ k: 'recheck', strong: true, txt: t('tRecheck', { r: rc.rep_name || '—', w: ago(rc.created_at) }) + (noteText(rc) ? ' “' + noteText(rc) + '”' : '') });
   if (s.st === 'winback') out.push({ k: 'winback', strong: true, txt: t('tWinback', { p: tp }) });
   if (s.st === 'reorder' && s.e >= 8 && pc.change != null && pc.change <= -.4) out.push({ k: 'decline', strong: true, txt: t('tDecline', { pct: Math.round(-pc.change * 100), p: topProducts(s, 1)[0] || tp }) });
   if (s.pr === 'opp') out.push({ k: 'opp', strong: true, txt: t('tOpp') });
@@ -161,12 +171,20 @@ function tasksFor(s) {
   if (s.f.includes('prepay')) out.push({ k: 'prepay', strong: false, txt: t('tPrepay') });
   if (g && g.q === 'failed') out.push({ k: 'loc', strong: true, txt: t('tLoc') });
   if (!ci.covered && s.st === 'reorder' && (s.pr === 'high' || s.pr === 'med') && !out.some(o => o.k === 'decline')) out.push({ k: 'reup', strong: false, txt: t('tReup', { p: topProducts(s, 1)[0] || tp }) });
-  if ((s.pr === 'high' || s.pr === 'med') && s.p.length) {
-    const have = new Set(s.p.map(p => p[0]));
-    const miss = TOP_PRODUCTS.filter(p => !have.has(p)).slice(0, 2);
-    if (miss.length) out.push({ k: 'cross', strong: false, txt: t('tCross', { p: miss.join(', ') }) });
-  }
+  const miss = missingFamilies(s).slice(0, 2);
+  if (miss.length && s.pr !== 'opp') out.push({ k: 'newprod', strong: false, txt: t('tNewProd', { f: miss.map(f => t('fam_' + f)).join(' + ') }) });
   return out;
+}
+/* El Cejas product families: offer the ones a store has never carried */
+const FAMILIES = [['gummy', /Gumm/i], ['rim', /Chamoy Rimmer/i], ['chili', /^Chili /i], ['cup', /Michelada Cup/i], ['mix', /Michelada Mix/i], ['marg', /Margarita/i]];
+function familyOf(p) { const f = FAMILIES.find(([, re]) => re.test(p)); return f ? f[0] : null; }
+function missingFamilies(s) {
+  const have = new Set(s.p.filter(p => p[2] > 0 || p[1] > 0).map(p => familyOf(p[0])));
+  return FAMILIES.map(f => f[0]).filter(f => !have.has(f));
+}
+function pitchLine(s) {
+  const miss = s.pr === 'opp' ? ['mix', 'cup', 'gummy'] : missingFamilies(s).slice(0, 3);
+  return miss.length ? t('pitch') + ': ' + miss.map(f => t('fam_' + f)).join(', ') : '';
 }
 function needsCheck(s) { return !coverInfo(s.id).covered && tasksFor(s).some(x => x.strong); }
 function improveLine(s) {
@@ -399,6 +417,7 @@ function onVisitChange(p) {
   const r = p.new; const i = state.visits.findIndex(v => v.id === r.id);
   if (i >= 0) state.visits[i] = r; else {
     state.visits.push(r);
+    actNewest = r.id; setTimeout(() => { actNewest = null; }, 6000);
     if (r.rep_id !== state.user.id && BYID[r.store_id]) toast(t('teammateVisited', { r: r.rep_name || '?', s: BYID[r.store_id].n }));
   }
   local.persist(); refreshSoon();
@@ -430,7 +449,7 @@ setInterval(flushQueue, 30000);
 const api = {
   async addVisit(storeId, outcome, cases, note) {
     const v = { id: uid(), store_id: storeId, outcome, cases: cases === '' || cases == null ? null : +cases, note: note || null, rep_name: state.user.name || '—', rep_id: state.user.id, created_at: new Date().toISOString() };
-    state.visits.push(v);
+    state.visits.push(v); actNewest = v.id; setTimeout(() => { actNewest = null; }, 6000);
     state.route.skipped = state.route.skipped.filter(x => x !== storeId); saveRoute();
     await write('ruta_visits', 'insert', v);
     return v;
@@ -623,11 +642,13 @@ function popupHtml(s) {
     <div class="sd-badges">${tierBadge(s)}${s.st === 'winback' ? `<span class="badge winback">${t('winback')}</span>` : ''}${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">✓ ${t('confirmed')}</span>` : ''}</div>
     <div class="kv"><div><b>${fmtC(s.y)}</b><span>${t('store2026')}</span></div><div><b>${fmtC(s.r)}</b><span>${t('storeRecent')}</span></div><div><b>${ci.last ? ago(ci.last.created_at) : '—'}</b><span>${t('lastVisit')}</span></div></div>
     ${!ci.covered && strong.length ? `<div class="s" style="color:#fff;font-weight:600">${ICON.eye.replace('<svg', '<svg style="width:14px;height:14px;vertical-align:-2px;color:#ff3347"')} ${t('tasks')}</div><ul>${strong.slice(0, 3).map(x => `<li>${esc(x.txt)}</li>`).join('')}</ul><div class="s">${esc(improveLine(s))}</div>` : ''}
+    ${pitchLine(s) ? `<div class="pitch">${esc(pitchLine(s))}</div>` : ''}
     ${meta.buyer || meta.phone ? `<div class="s" style="margin-top:6px">${esc(meta.buyer || '')}${meta.phone ? ' · ' + esc(meta.phone) : ''}</div>` : ''}
     <div class="btn-row" style="margin-top:10px">
       <a class="btn sm primary" href="${gUrl(s)}" target="_blank" rel="noopener">${ICON.nav}${t('navigate')}</a>
       <button class="btn sm" type="button" data-act="${inR ? 'unroute' : 'route'}" data-id="${s.id}">${inR ? t('inRoute') : '+ ' + t('addToRoute')}</button>
       <button class="btn sm" type="button" data-act="open" data-id="${s.id}">${t('details')}</button>
+      ${ci.covered ? `<button class="btn sm" type="button" data-act="unconfirm" data-id="${s.id}">↺ ${t('undoShort')}</button>` : ''}
     </div></div>`;
 }
 let visibleIds = new Set();
@@ -803,13 +824,48 @@ function selectRegion(k) {
 }
 function renderLegend() {
   const lg = $('#legend');
-  if (lg.dataset.init !== '1') { lg.dataset.init = '1'; if (window.innerWidth < 1024) lg.classList.add('min'); }
-  lg.innerHTML = `<button type="button" class="legend-btn" id="legendBtn"><span class="heat-sw"></span>${t('legend')}</button>
-    <div class="li"><span class="heat-sw"></span>${t('legendHeat')}</div>
-    <div class="li"><span class="mini-ic money">$</span>${t('legendTop')}</div>
-    <div class="li"><span class="mini-ic eye">${ICON.eye}</span>${t('legendEye')}</div>
-    <div class="li"><span class="mini-ic done">${ICON.check}</span>${t('legendDone', { d: cycleDays() })}</div>
-    <div class="li"><span class="dots">${TIERS.map(k => `<i style="background:var(--${k})"></i>`).join('')}</span>${TIERS.map(k => t(k)).join(' · ')}</div>`;
+  if (lg.dataset.init !== '1') { lg.dataset.init = '1'; if (ls.get('legendMin', window.innerWidth < 1024)) lg.classList.add('min'); }
+  lg.innerHTML = `<div class="legend-top"><button type="button" class="legend-btn" id="legendBtn" aria-expanded="${!lg.classList.contains('min')}"><span class="heat-sw"></span>${t('legend')}</button><button type="button" class="legend-x" id="legendX" aria-label="${t('hide')}">${ICON.x}</button></div>
+    <div class="li"><span class="heat-sw"></span><span>${t('legendHeat')}</span></div>
+    <div class="li"><span class="mini-ic money">$</span><span>${t('legendTop')}</span></div>
+    <div class="li"><span class="mini-ic eye">${ICON.eye}</span><span>${t('legendEye')}</span></div>
+    <div class="li"><span class="mini-ic done">${ICON.check}</span><span>${t('legendDone', { d: cycleDays() })}</span></div>
+    <div class="li"><span class="dots">${TIERS.map(k => `<i style="background:var(--${k})"></i>`).join('')}</span><span>${TIERS.map(k => t(k)).join(' · ')}</span></div>`;
+}
+
+/* ---------- live activity carousel (map) ---------- */
+let actTimer = null, actNewest = null;
+function renderActivity() {
+  const el = $('#activity'); if (!el) return;
+  const hidden = ls.get('actHidden', false);
+  const since = Date.now() - 7 * DAY;
+  const recent = state.visits.filter(v => BYID[v.store_id] && new Date(v.created_at).getTime() >= since).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 10);
+  const todo = STORES.filter(needsCheck).length;
+  const oc = { order: t('oOrder'), noorder: t('oNoOrder'), followup: t('oFollow'), closed: t('oClosed') };
+  el.classList.toggle('min', hidden);
+  if (hidden) {
+    el.innerHTML = `<button type="button" class="act-pill" id="actShow"><i class="live-dot"></i>${t('activity')}${recent.length ? ` <b>${recent.length}</b>` : ''}</button>`;
+    clearInterval(actTimer); return;
+  }
+  const cards = recent.map(v => { const st = BYID[v.store_id], ok = COVER_OUTCOMES.has(v.outcome);
+    return `<button type="button" class="act-card${v.id === actNewest ? ' fresh' : ''}" data-open="${st.id}"><span class="act-av ${ok ? 'ok' : ''}">${ok ? ICON.check : esc((v.rep_name || '?').slice(0, 1).toUpperCase())}</span><span class="act-tx"><b>${esc(st.n)}</b><small>${esc(v.rep_name || '—')} · ${esc(outcomeLabel(v))} · ${ago(v.created_at)}</small></span></button>`; }).join('');
+  el.innerHTML = `<div class="act-head"><span><i class="live-dot"></i>${t('activity')}</span><span class="act-acts"><button type="button" class="link" data-go="team">${t('seeAll')} ›</button><button type="button" class="act-x" id="actHide" aria-label="${t('hide')}">${ICON.x}</button></span></div>
+    <div class="act-track" id="actTrack">
+      <button type="button" class="act-card todo" data-todo="1"><span class="act-av eye">${ICON.eye}</span><span class="act-tx"><b>${t('todoCard', { n: todo })}</b><small>${t('todoSub')}</small></span></button>
+      ${cards || `<div class="act-card empty"><span class="act-tx"><b>${t('actEmpty')}</b><small>${t('actEmptySub')}</small></span></div>`}
+    </div>`;
+  clearInterval(actTimer);
+  const tr = $('#actTrack');
+  if (recent.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    let hold = 0;
+    ['pointerdown', 'touchstart', 'wheel'].forEach(ev => tr.addEventListener(ev, () => { hold = Date.now(); }, { passive: true }));
+    actTimer = setInterval(() => {
+      if (Date.now() - hold < 8000 || document.hidden || state.tab !== 'map') return;
+      const max = tr.scrollWidth - tr.clientWidth;
+      if (tr.scrollLeft >= max - 4) tr.scrollTo({ left: 0, behavior: 'smooth' });
+      else tr.scrollBy({ left: tr.querySelector('.act-card').offsetWidth + 8, behavior: 'smooth' });
+    }, 4500);
+  }
 }
 
 /* ---------- route view ---------- */
@@ -832,7 +888,7 @@ function renderRoute() {
     return `<li class="stop ${cls === 'done' ? 'done' : ''}${cls === 'pend' && i === 0 ? ' next' : ''}">
       <span class="n">${cls === 'done' ? '✓' : cls === 'nogeo' ? '?' : i + 1}</span>
       <div data-open="${id}" style="cursor:pointer"><div class="t"><span>${esc(s.n)}</span>${ic}</div><div class="s">${leg}${esc(s.a)}, ${esc(s.c)}${cls === 'done' && ci.last ? ' · ✓ ' + esc(ci.last.rep_name || '') + ' ' + ago(ci.last.created_at) : ''}</div></div>
-      <div class="acts">${cls === 'done' ? '' : `<a class="icon-btn" href="${gUrl(s)}" target="_blank" rel="noopener" aria-label="${t('navigate')}">${ICON.nav}</a><button type="button" class="icon-btn" data-act="visit" data-id="${id}" aria-label="${t('markVisited')}">${ICON.check}</button>`}<button type="button" class="icon-btn" data-act="unroute" data-id="${id}" aria-label="${t('removeFromRoute')}">${ICON.x}</button></div>
+      <div class="acts">${cls === 'done' ? `<button type="button" class="icon-btn" data-act="unconfirm" data-id="${id}" aria-label="${t('undoConfirm')}">↺</button>` : `<a class="icon-btn" href="${gUrl(s)}" target="_blank" rel="noopener" aria-label="${t('navigate')}">${ICON.nav}</a><button type="button" class="icon-btn" data-act="visit" data-id="${id}" aria-label="${t('markVisited')}">${ICON.check}</button>`}<button type="button" class="icon-btn" data-act="unroute" data-id="${id}" aria-label="${t('removeFromRoute')}">${ICON.x}</button></div>
     </li>`;
   };
   let html = R.done.map((id, i) => li(id, i, 'done')).join('') + R.order.map((id, i) => li(id, i, 'pend')).join('') + R.noGeo.map((id, i) => li(id, i, 'nogeo')).join('');
@@ -875,7 +931,7 @@ function renderNBS(R) {
       ${RANK[id] <= TOP_N ? `<span>$ ${t('rank', { n: RANK[id] })}</span>` : ''}
       ${s.st === 'winback' ? `<span>${t('winback')}</span>` : ''}
     </div>
-    ${main ? `<div class="task">${ICON.eye}<div>${esc(main.txt)}<div style="opacity:.8;margin-top:4px">${esc(improveLine(s))}</div>${meta.buyer || meta.phone ? `<div style="opacity:.8;margin-top:4px">${esc(meta.buyer || '')}${meta.phone ? ' · ' + esc(meta.phone) : ''}</div>` : ''}</div></div>` : ''}
+    ${main ? `<div class="task">${ICON.eye}<div>${esc(main.txt)}<div style="opacity:.8;margin-top:4px">${esc(improveLine(s))}</div>${pitchLine(s) ? `<div style="margin-top:6px;font-weight:700">🛍 ${esc(pitchLine(s))}</div>` : ''}${meta.buyer || meta.phone ? `<div style="opacity:.8;margin-top:4px">${esc(meta.buyer || '')}${meta.phone ? ' · ' + esc(meta.phone) : ''}</div>` : ''}</div></div>` : ''}
     <div class="btn-row">
       <a class="btn" href="${gUrl(s)}" target="_blank" rel="noopener">${ICON.nav}${t('navigate')}</a>
       <button type="button" class="btn ok" data-act="visit" data-id="${id}">${ICON.check}${t('markVisited')}</button>
@@ -976,7 +1032,7 @@ function renderTeam() {
   const oc = { order: t('oOrder'), noorder: t('oNoOrder'), followup: t('oFollow'), closed: t('oClosed') };
   $('#feed').innerHTML = feed.length ? feed.map(v => {
     const s = BYID[v.store_id]; if (!s) return '';
-    return `<div class="feed-row" data-open="${s.id}" style="cursor:pointer"><span class="av">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div><b>${esc(v.rep_name || '—')}</b> · ${esc(oc[v.outcome] || v.outcome)}${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('cases2026').split(' ').pop() : ''}<div class="muted">${esc(s.n)}, ${esc(s.c)}${v.note ? ' — ' + esc(v.note) : ''}</div></div><span class="muted">${ago(v.created_at)}</span></div>`;
+    return `<div class="feed-row" data-open="${s.id}" style="cursor:pointer"><span class="av">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div><b>${esc(v.rep_name || '—')}</b> · ${esc(outcomeLabel(v))}${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('cases2026').split(' ').pop() : ''}<div class="muted">${esc(s.n)}, ${esc(s.c)}${noteText(v) ? ' — ' + esc(noteText(v)) : ''}</div></div><span class="muted">${ago(v.created_at)}</span></div>`;
   }).join('') : `<div class="empty-st">${t('noActivity')}</div>`;
   $('#onlineTxt').textContent = state.sync === 'live' ? t('online', { n: state.online }) : '';
   // coverage
@@ -1056,12 +1112,13 @@ function openStore(id) {
   $('#sheetBody').innerHTML = `
     <div class="sd-h"><h2 id="sheetTitle">${esc(s.n)}</h2></div>
     <div class="sd-badges">${tierBadge(s)}<span class="badge ${s.st === 'winback' ? 'winback' : ''}">${t(s.st)}</span>${rk && rk <= TOP_N ? `<span class="badge gold">$ ${t('rank', { n: rk })}</span>` : rk ? `<span class="badge">${t('rank', { n: rk })}</span>` : ''}${ci.covered ? `<span class="badge ok">✓ ${t('confirmed')} · ${t('nextCheck', { d: fmtDate(ci.next) })}</span>` : ci.due ? `<span class="badge winback">${t('followDue')}</span>` : ''}${s.f.map(f => `<span class="badge flag">${t('flag_' + f)}</span>`).join('')}</div>
+    ${ci.covered ? `<button type="button" class="btn sm undo-btn" data-act="unconfirm" data-id="${id}">↺ ${t('undoConfirm')}</button>` : ''}
     <div class="sd-addr"><div><b>${esc(s.a)}</b><span>${esc(s.c)}, CA · ${esc(regName(regionOf(s)))} · ${esc(locQ)}</span></div><button type="button" class="icon-btn" data-copy="${esc(fullAddr(s))}" aria-label="${t('copyAddrOne')}">${ICON.copy}</button></div>
     <div class="btn-row"><a class="btn sm primary" href="${gUrl(s)}" target="_blank" rel="noopener">${ICON.nav}Google Maps</a><a class="btn sm" href="${aUrl(s)}" target="_blank" rel="noopener">${t('appleMaps')}</a><a class="btn sm" href="${gSearch(s)}" target="_blank" rel="noopener">${ICON.pin}${t('viewPlace')}</a><a class="btn sm" href="${osmUrl(s)}" target="_blank" rel="noopener">OpenStreetMap</a></div>
     <div class="sd-sec"><h3 style="display:flex;justify-content:space-between;align-items:center">${t('liveView')}<span class="mini-seg"><button type="button" data-mini="street" class="${ls.get('miniMode', 'street') === 'street' ? 'on' : ''}">${t('viewStreets')}</button><button type="button" data-mini="sat" class="${ls.get('miniMode', 'street') === 'sat' ? 'on' : ''}">${t('viewSat')}</button></span></h3>
       <div class="mini-map" id="sheetMini"></div>
       <div class="btn-row" style="margin-top:8px"><a class="btn sm" href="${svUrl(s)}" target="_blank" rel="noopener">${ICON.eye}${t('streetView')}</a>${mlyUrl(s) ? `<a class="btn sm" href="${mlyUrl(s)}" target="_blank" rel="noopener">Mapillary</a>` : ''}</div></div>
-    <div class="sd-kpis"><div><b class="num">${fmtC(s.y)}</b><span>${t('store2026')}</span></div><div><b class="num">${fmtC(s.r)}</b><span>${t('storeRecent')}</span></div><div><b class="num">${ci.last ? ago(ci.last.created_at) : '—'}</b><span>${t('lastVisit')}</span></div></div>
+    <div class="sd-kpis"><div><b class="num">${fmtC(s.y)}</b><span>${t('store2026')}</span></div><div><b class="num">${fmtC(s.r)}</b><span>${t('storeRecent')}</span></div><div><b class="num">${hist[0] ? ago(hist[0].created_at) : '—'}</b><span>${t('lastVisit')}</span></div></div>
     ${pc.change != null ? `<div class="muted">${fmtN(pc.er, 2)} → ${fmtN(pc.rr, 2)} ${t('perWeek')} · <span class="${pc.change >= 0 ? 'up' : 'down'}">${pc.change >= 0 ? t('trendUp') : t('trendDown')}</span></div>` : ''}
     <div class="sd-sec"><h3>${t('moneyTitle')}</h3><div class="task-i ${gap.great ? 'soft' : ''}">${ICON.money}<div>${esc(improveLine(s))}<div class="muted" style="margin-top:4px">${t('moneyRule', { q: TARGET_Q, y: TARGET_Y })}</div></div></div></div>
     <div class="sd-sec"><h3>${t('tasks')}</h3><div class="tasks">${tasks.length ? tasks.map(x => `<div class="task-i${x.strong ? '' : ' soft'}">${x.strong ? ICON.eye : ICON.plus}<div>${esc(x.txt)}</div></div>`).join('') : `<div class="muted">${t('noTasks')}</div>`}</div></div>
@@ -1073,7 +1130,7 @@ function openStore(id) {
       <label class="fld">${t('note')}<textarea id="mNote" maxlength="1000">${esc(meta.note || '')}</textarea></label>
       <button class="btn sm" type="submit">${t('save')}</button></form></div>
     ${s.p.length ? `<div class="sd-sec"><h3>${t('product')}</h3><table class="ptable"><thead><tr><th>${t('product')}</th><th>${t('storeRecent')}</th><th>2026</th></tr></thead><tbody>${[...s.p].sort((a, b) => b[2] - a[2]).map(([p, r, y]) => `<tr><td>${esc(p)}</td><td class="r${r < 0 ? ' neg' : ''}">${fmtC(r)}</td><td class="r${y < 0 ? ' neg' : ''}">${fmtC(y)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <div class="sd-sec"><h3>${t('history')}</h3><div class="hist">${hist.length ? hist.slice(0, 20).map(v => `<div><b>${esc(oc[v.outcome] || v.outcome)}</b>${v.cases ? ' · ' + fmtC(v.cases) : ''} · ${esc(v.rep_name || '')} · ${new Date(v.created_at).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${v.note ? `<div class="muted">${esc(v.note)}</div>` : ''}</div>`).join('') : `<div class="muted">${t('never')}</div>`}</div></div>
+    <div class="sd-sec"><h3>${t('history')}</h3><div class="hist">${hist.length ? hist.slice(0, 20).map(v => `<div><b>${esc(outcomeLabel(v))}</b>${v.cases ? ' · ' + fmtC(v.cases) : ''} · ${esc(v.rep_name || '')} · ${new Date(v.created_at).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${noteText(v) ? `<div class="muted">${esc(noteText(v))}</div>` : ''}</div>`).join('') : `<div class="muted">${t('never')}</div>`}</div></div>
     <div class="sd-sec"><h3>${t('mapPin')}</h3><div class="btn-row"><button class="btn sm" type="button" data-act="place" data-id="${id}">${t('placePin')}</button>${ll(id) ? `<button class="btn sm" type="button" data-act="drag" data-id="${id}">${t('movePin')}</button>` : ''}</div></div>
     <div class="sticky-acts"><button class="btn" type="button" data-act="${inR ? 'unroute' : 'route'}" data-id="${id}">${inR ? '✓ ' + t('inRoute') : '+ ' + t('addToRoute')}</button><button class="btn ok" type="button" data-act="visit" data-id="${id}">${ICON.check}${t('markVisited')}</button></div>`;
   $('#sheet').hidden = false; $('#scrim').hidden = false;
@@ -1116,10 +1173,38 @@ function visitModal(id) {
   };
 }
 
+/* ---------- undo confirmed / not sure ---------- */
+function unconfirmModal(id) {
+  const s = BYID[id], v = lastCover(id); if (!v) return;
+  const mine = v.rep_id === state.user.id;
+  let pick = mine && Date.now() - new Date(v.created_at).getTime() < DAY ? 'remove' : 'unsure';
+  $('#modalCard').innerHTML = `<h2>${t('undoTitle', { s: esc(s.n) })}</h2>
+    <p class="hint" style="margin-top:-6px">${t('undoInfo', { r: esc(v.rep_name || '—'), w: ago(v.created_at) })}</p>
+    <div class="opts" style="grid-template-columns:1fr">
+      ${mine ? `<button type="button" data-u="remove" class="${pick === 'remove' ? 'on' : ''}">${t('undoRemove')}</button>` : ''}
+      <button type="button" data-u="unsure" class="${pick === 'unsure' ? 'on' : ''}">${t('undoUnsure')}</button>
+    </div>
+    <label class="fld">${t('visitNote')}<textarea id="uNote" maxlength="300" placeholder="${t('undoNotePh')}"></textarea></label>
+    <p class="hint">${t('undoHint')}</p>
+    <div class="btn-row"><button type="button" class="btn ghost" id="uCancel">${t('cancel')}</button><button type="button" class="btn primary" id="uSave" style="flex:1">↺ ${t('undoSave')}</button></div>`;
+  $('#modal').hidden = false;
+  $$('#modalCard [data-u]').forEach(b => b.onclick = () => { pick = b.dataset.u; $$('#modalCard [data-u]').forEach(x => x.classList.toggle('on', x === b)); });
+  $('#uCancel').onclick = () => { $('#modal').hidden = true; };
+  $('#uSave').onclick = async () => {
+    $('#uSave').disabled = true;
+    if (pick === 'remove') await api.delVisit(v);
+    else await api.addVisit(id, 'closed', null, (RECHECK + ' ' + $('#uNote').value.trim()).trim());
+    $('#modal').hidden = true;
+    refresh(); if (state.sel === id) openStore(id);
+    toast(t('undoDone'));
+  };
+}
+
 /* ---------- actions ---------- */
 function action(act, id) {
   if (act === 'open') { openStore(id); return; }
   if (act === 'visit') { visitModal(id); return; }
+  if (act === 'unconfirm') { unconfirmModal(id); return; }
   if (act === 'route') { addToRoute([id]); refresh(); if (state.sel === id) openStore(id); toast('+ ' + BYID[id].n); return; }
   if (act === 'unroute') { state.route.ids = state.route.ids.filter(x => x !== id); saveRoute(); refresh(); if (state.sel === id) openStore(id); return; }
   if (act === 'skip') { if (!state.route.skipped.includes(id)) state.route.skipped.push(id); saveRoute(); refresh(); return; }
@@ -1146,6 +1231,7 @@ function refresh() {
   rankSpenders();
   renderSyncPill();
   renderLegend();
+  renderActivity();
   if (state.tab === 'map') { renderFilters(); renderList(); }
   renderRoute();
   if (state.tab === 'route') syncMarkers([]);
@@ -1189,6 +1275,9 @@ function bind() {
     const mm = tgt.closest('[data-mini]'); if (mm) { ls.set('miniMode', mm.dataset.mini); $$('[data-mini]').forEach(b => b.classList.toggle('on', b === mm)); if (state.sel) miniMap('sheetMini', state.sel); if (lastRoute?.order[0]) miniMap('nbsMini', lastRoute.order[0], { static: true, zoom: 17 }); return; }
     const cp = tgt.closest('[data-copy]'); if (cp) { copyText(cp.dataset.copy); return; }
     const op = tgt.closest('[data-open]'); if (op) { openStore(op.dataset.open); return; }
+    if (tgt.closest('#actHide')) { ls.set('actHidden', true); renderActivity(); return; }
+    if (tgt.closest('#actShow')) { ls.set('actHidden', false); renderActivity(); return; }
+    if (tgt.closest('[data-todo]')) { state.priSeg = 'check'; go('priority'); return; }
     const rr = tgt.closest('[data-route-region]'); if (rr) { const ids = STORES.filter(s => regionOf(s) === rr.dataset.routeRegion && tierOk(s) && !coverInfo(s.id).covered).map(s => s.id); addToRoute(ids); toast('+ ' + ids.length); go('route'); return; }
     const rg = tgt.closest('[data-region]'); if (rg) { selectRegion(rg.dataset.region); return; }
     const pri = tgt.closest('[data-pri]'); if (pri) { const k = pri.dataset.pri, s = state.filters.pri; s.has(k) ? s.delete(k) : s.add(k); renderFilters(); renderList(); return; }
@@ -1211,7 +1300,11 @@ function bind() {
   $('#zoneBtn').addEventListener('click', e => { state.zones = !state.zones; ls.set('zones', state.zones); e.currentTarget.classList.toggle('on', state.zones); e.currentTarget.setAttribute('aria-pressed', state.zones); drawZones(); });
   $('#layerBtn').addEventListener('click', () => { const k = state.layer === 'sat' ? 'streets' : 'sat'; setTiles(k); ls.set('layer', k); toast(t('layer_' + k)); });
   $('#fitBtn').addEventListener('click', () => fitStores());
-  $('#legend').addEventListener('click', e => { if (e.target.closest('#legendBtn')) $('#legend').classList.toggle('min'); });
+  $('#legend').addEventListener('click', e => {
+    if (!e.target.closest('#legendBtn,#legendX')) return;
+    const lg = $('#legend'); lg.classList.toggle('min', e.target.closest('#legendX') ? true : !lg.classList.contains('min'));
+    ls.set('legendMin', lg.classList.contains('min')); $('#legendBtn').setAttribute('aria-expanded', !lg.classList.contains('min'));
+  });
   $('#geoPause').addEventListener('click', () => { if (geo.running) { geo.paused = true; renderGeoBar(); } else { geo.paused = false; geoQueueStart(); } });
   $('#sheetClose').addEventListener('click', closeSheet);
   $('#scrim').addEventListener('click', closeSheet);
