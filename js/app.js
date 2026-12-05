@@ -216,7 +216,7 @@ function tasksForRaw(s) {
   if (ci.due) out.push({ k: 'follow', strong: true, txt: t('tFollow') });
   const rc = lastRecheck(s.id);
   if (rc) out.push({ k: 'recheck', strong: true, txt: t('tRecheck', { r: rc.rep_name || '—', w: ago(rc.created_at) }) + (noteText(rc) ? ' “' + noteText(rc) + '”' : '') });
-  const us = state.visits.find(v => v.store_id === s.id && kindOf(v) === 'unsure' && (!actOf(v)?.status || ['open', 'claimed'].includes(actOf(v).status)));
+  const us = state.visits.find(v => v.store_id === s.id && kindOf(v) === 'unsure' && afterClear('uq', v) && (!actOf(v)?.status || ['open', 'claimed'].includes(actOf(v).status)));
   if (us) out.push({ k: 'unsure', strong: true, txt: t('tUnsure', { r: us.rep_name || '—', w: ago(us.created_at) }) + (noteText(us) ? ' “' + noteText(us) + '”' : '') });
   if (s.st === 'winback') out.push({ k: 'winback', strong: true, txt: t('tWinback', { p: tp }) });
   if (s.st === 'reorder' && s.e >= 8 && pc.change != null && pc.change <= -.4) out.push({ k: 'decline', strong: true, txt: t('tDecline', { pct: Math.round(-pc.change * 100), p: topProducts(s, 1)[0] || tp }) });
@@ -462,13 +462,15 @@ async function startLive() {
     const ch = sb.channel('ruta-db')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_visits' }, onVisitChange)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_geo' }, p => { const r = p.new; if (r?.store_id) { state.geo[r.store_id] = { lat: r.lat, lng: r.lng, q: r.quality, src: r.source }; refreshSoon(); } })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_store_meta' }, p => { const r = p.new; if (r?.store_id) { const isNew = !state.meta[r.store_id]; state.meta[r.store_id] = r.data || {}; if (isChatId(r.store_id)) { renderChat(); if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted) { const rr = roleById(r.data?.rep_id); SFX.play(rr ? 'chat-' + rr : 'chat'); } if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted && state.tab !== 'team') toast(t('chatNew', { r: r.data?.rep || '?' }) + ': ' + String(r.data?.body || '').slice(0, 60)); return; } if (isNew && String(r.store_id).startsWith('order:') && r.data?.rating && r.data.rating <= 3 && r.data?.kind !== 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('chat-dev'); toast(t('fbNew', { n: r.data.rating, r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#fbCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); }
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_store_meta' }, p => { const r = p.new; if (r?.store_id) { const isNew = !state.meta[r.store_id]; state.meta[r.store_id] = r.data || {}; if (isChatId(r.store_id)) { renderChat(); if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted) { const rr = roleById(r.data?.rep_id); SFX.play(rr ? 'chat-' + rr : 'chat'); } if (isNew && r.data?.rep_id !== state.user.id && !r.data?.deleted && state.tab !== 'team') toast(t('chatNew', { r: r.data?.rep || '?' }) + ': ' + String(r.data?.body || '').slice(0, 60)); return; } if (String(r.store_id).startsWith('presence:')) { if (state.tab === 'admin') renderLive(); return; }
+        if (isNew && String(r.store_id).startsWith('order:') && r.data?.rating && r.data.rating <= 3 && r.data?.kind !== 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('chat-dev'); toast(t('fbNew', { n: r.data.rating, r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#fbCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); }
         if (isNew && String(r.store_id).startsWith('order:') && r.data?.kind === 'unsure' && r.data?.rep_id !== state.user.id && canAdmin()) { SFX.play('chat-dev'); toast(t('uqNew', { r: r.data.rep || '?', s: BYID[r.data.store]?.n || '' }), { label: t('uqView'), fn: () => { go('admin'); setTimeout(() => $('#unsureCard')?.scrollIntoView({ behavior: 'smooth' }), 150); } }); } buildStores(); refreshSoon(); } })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'ruta_settings' }, p => { const r = p.new; if (r?.key) { state.settings[r.key] = r.value; rankSpenders(); refreshSoon(); } })
       .subscribe(st => { if (st === 'SUBSCRIBED') setSync('live'); if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') setSync('offline'); });
     const pres = sb.channel('ruta-presence', { config: { presence: { key: state.user.id } } });
-    pres.on('presence', { event: 'sync' }, () => { state.online = Object.keys(pres.presenceState()).length || 1; renderSyncPill(); const o = $('#onlineTxt'); if (o) o.textContent = t('online', { n: state.online }); })
-      .subscribe(async st => { if (st === 'SUBSCRIBED') await pres.track({ name: state.user.name, at: Date.now() }); });
+    presCh = pres;
+    pres.on('presence', { event: 'sync' }, () => { state.presence = pres.presenceState(); state.online = Object.keys(state.presence).length || 1; renderSyncPill(); if (state.tab === 'admin') renderLive(); const o = $('#onlineTxt'); if (o) o.textContent = t('online', { n: state.online }); })
+      .subscribe(async st => { if (st === 'SUBSCRIBED') { await presTrack(); presSave(); } });
     channels = [ch, pres];
     buildStores(); flushQueue(); refresh(); renderChat(); geoQueueStart();
   } catch (e) { console.warn('sync load failed', e); setSync('offline'); }
@@ -510,9 +512,10 @@ window.addEventListener('online', () => { flushQueue(); if (sb && sbUser) setSyn
 window.addEventListener('offline', () => { if (sb) setSync('offline'); });
 setInterval(flushQueue, 30000);
 
+const myName = () => state.user.name || (sbUser && sbUser.email ? sbUser.email.split('@')[0] : '') || '—';
 const api = {
   async addVisit(storeId, outcome, cases, note) {
-    const v = { id: uid(), store_id: storeId, outcome, cases: cases === '' || cases == null ? null : +cases, note: note || null, rep_name: state.user.name || '—', rep_id: state.user.id, created_at: new Date().toISOString() };
+    const v = { id: uid(), store_id: storeId, outcome, cases: cases === '' || cases == null ? null : +cases, note: note || null, rep_name: myName(), rep_id: state.user.id, created_at: new Date().toISOString() };
     state.visits.push(v); bump(); actNewest = v.id; setTimeout(() => { actNewest = null; }, 6000);
     state.route.skipped = state.route.skipped.filter(x => x !== storeId); saveRoute();
     await write('ruta_visits', 'insert', v);
@@ -829,13 +832,13 @@ function filtered() {
 }
 function rowHtml(s, opts = {}) {
   const ci = coverInfo(s.id), rk = RANK[s.id], inR = state.route.ids.includes(s.id);
-  const ic = (isBig(s) ? `<span class="logo-chip" title="${esc(chainOf(s).name)}">${logoImg(chainOf(s).name)}</span>` : '') + (rk && rk <= TOP_N ? '<span class="mini-ic money">$</span>' : '') + (needsCheck(s) ? `<span class="mini-ic eye">${ICON.eye}</span>` : '') + (ci.covered ? `<span class="mini-ic done">${ICON.check}</span>` : '');
+  const ic = (isBig(s) ? `<span class="logo-chip" title="${esc(chainOf(s).name)}">${logoImg(chainOf(s).name)}</span>` : '') + (needsCheck(s) ? `<span class="mini-ic eye">${ICON.eye}</span>` : '') + (ci.covered ? `<span class="mini-ic done">${ICON.check}</span>` : '');
   const sub = opts.sub ?? `${esc(s.c)} · ${t(s.st)}${ci.last ? ' · ' + ago(ci.last.created_at) : ''}`;
   return `<div class="row${state.sel === s.id ? ' sel' : ''}" role="listitem" data-open="${s.id}">
-    <span class="dot" style="background:var(--${ci.covered ? 'ok' : s.pr})"></span>
+    <span class="row-lead"><span class="dot" style="background:var(--${ci.covered ? 'ok' : s.pr})"></span>${rk && rk <= TOP_N ? `<span class="lead-money" title="${t('rank', { n: rk })}">$</span>` : ''}</span>
     <div><div class="t"><span style="overflow:hidden;text-overflow:ellipsis">${esc(s.n)}</span><span class="ic">${ic}</span></div><div class="s">${sub}</div></div>
     <div class="v">${fmtC(opts.val ?? s.y)}<small>${opts.valL ?? t('store2026')}</small></div>
-    ${opts.noAdd ? '' : `<button type="button" class="addbtn${inR ? ' on' : ''}" data-route="${s.id}" aria-label="${t('addToRoute')}">${inR ? ICON.check : ICON.plus}</button>`}
+    <span class="row-acts">${opts.noLog ? '' : `<button type="button" class="logbtn${ci.covered ? ' on' : ''}" data-act="visit" data-id="${s.id}" aria-label="${t('logHere')}" title="${t('logHere')}">${ICON.check}</button>`}${opts.noAdd ? '' : `<button type="button" class="addbtn${inR ? ' on' : ''}" data-route="${s.id}" aria-label="${t('addToRoute')}">${inR ? ICON.check : ICON.plus}</button>`}</span>
   </div>`;
 }
 function renderFilters() {
@@ -1034,7 +1037,7 @@ function placements() {   // first time a product went into a store (from sales 
 }
 function renderAdminNav() {
   const ok = canAdmin(), b = $('#adminTab'); if (b) b.hidden = !ok;
-  const n = ok ? unsureOpen().length + fbOpen().length : 0, bd = $('#adminBadge'); if (bd) { bd.hidden = !n; bd.textContent = n; }
+  const n = ok ? unsureOpen().length + fbOpen().length + mkPending().length : 0, bd = $('#adminBadge'); if (bd) { bd.hidden = !n; bd.textContent = n; }
   if (!ok && state.tab === 'admin') go('team');
 }
 function renderAdmin() {
@@ -1055,7 +1058,7 @@ function renderAdmin() {
     + K(pl.length, t('admNew'), 'good') + K((byKind.checkin || 0) + (byKind.lead || 0), t('admChecks'), '', `${byKind.checkin || 0} ${t('kCheckin').toLowerCase()} · ${byKind.lead || 0} ${t('kLead').toLowerCase()}`)
     + K(byKind.swap || 0, t('kSwap')) + K(uq.length, t('kUnsureShort'), uq.length ? 'hot' : '')
     + (() => { const r = V.map(v => actOf(v)?.rating).filter(Boolean), a = r.length ? r.reduce((x, y) => x + y, 0) / r.length : 0, lo = fbOpen().length; return K(r.length ? a.toFixed(1) + '★' : '—', t('fbAvgK'), lo ? 'hot' : r.length ? 'good' : '', lo ? t('fbOpenK', { n: lo }) : r.length ? t('fbCount', { n: r.length }) : ''); })();
-  renderPulse(); renderFeedback(V); renderUnsure(); renderSales(V); renderExpired(V); renderPlacements(pl); renderChecks(V); renderWork(); renderPacks();
+  renderMistakes(); renderPulse(); renderLive(); renderBoard(V); renderFeedback(V); renderUnsure(); renderSales(V); renderExpired(V); renderPlacements(pl); renderChecks(V); renderWork(); renderPacks();
 }
 /* ---------- admin live pulse: animated income chart, growth vs previous period, product mix */
 let pulseSig = '';
@@ -1156,7 +1159,7 @@ function renderPulse() {
 
 /* ---------- visit feedback (5 stars). 3 or less = priority (red, pulsing) until a boss acts; every boss step posts to team chat */
 const FB_STEPS = ['call', 'visit', 'driver'];
-const fbItems = () => state.visits.filter(v => BYID[v.store_id] && actOf(v)?.rating).map(v => ({ v, m: actOf(v) })).sort((a, b) => b.v.created_at.localeCompare(a.v.created_at));
+const fbItems = () => state.visits.filter(v => BYID[v.store_id] && actOf(v)?.rating && afterClear('fb', v)).map(v => ({ v, m: actOf(v) })).sort((a, b) => b.v.created_at.localeCompare(a.v.created_at));
 const fbOpen = () => fbItems().filter(x => x.m.rating <= 3 && !(x.m.fbSteps || []).length && x.m.fbStatus !== 'done');
 async function postChat(body, extra) {
   const at = new Date().toISOString(), id = 'chat:' + at + ':' + uid().slice(0, 6);
@@ -1182,7 +1185,7 @@ function renderFeedback(V) {
   const openIds = new Set(open.map(x => x.v.id));
   const list = open.concat(inP.filter(x => !openIds.has(x.v.id))).slice(0, 60);
   const stepTxt = st => `${t('fbStep_' + st.k)} · ${nameHtml(st.by, false, st.id)} · ${ago(st.at)}`;
-  el.innerHTML = `<div class="card-h"><h2>${ICON.star}<span>${t('fbTitle')}</span>${open.length ? `<span class="badge winback pulse-badge">${open.length} ${t('fbPriority')}</span>` : ''}</h2></div>
+  el.innerHTML = `<div class="card-h"><h2>${ICON.star}<span>${t('fbTitle')}</span>${open.length ? `<span class="badge winback pulse-badge">${open.length} ${t('fbPriority')}</span>` : ''}</h2>${canAdmin() && all.length ? `<button type="button" class="btn sm ghost" data-clr="fb">${ICON.trash}${t('actClear')}</button>` : ''}</div>${clearedAt('fb') ? `<p class="muted clr-note">${t('clrBy', { r: esc(state.settings.fbCleared.by || '—'), w: ago(state.settings.fbCleared.at) })}</p>` : ''}
     <p class="hint" style="margin-top:-4px">${t('fbLede')}</p>
     ${inP.length ? `<div class="fb-sum"><div class="fb-avg"><b class="num">${avg.toFixed(1)}</b><span class="stars-sm ${avg <= 3 ? 'low' : 'high'}">${'★'.repeat(Math.round(avg))}<i>${'★'.repeat(5 - Math.round(avg))}</i></span><small>${t('fbCount', { n: inP.length })}</small></div>
       <div class="fb-dist">${dist.map(([n, c]) => `<div><span>${n}★</span><i><i class="${n <= 3 ? 'low' : 'high'}" style="--w:${inP.length ? c / inP.length * 100 : 0}%"></i></i><b>${c}</b></div>`).join('')}</div></div>` : ''}
@@ -1190,11 +1193,167 @@ function renderFeedback(V) {
       return `<div class="fb-item ${low ? 'low' : 'high'}${pri ? ' pri' : ''}">
         <div class="fb-top"><span class="stars-sm ${low ? 'low' : 'high'}">${'★'.repeat(m.rating)}<i>${'★'.repeat(5 - m.rating)}</i></span>${pri ? `<span class="badge winback">${t('fbPriorityOne')}</span>` : low && done.length ? `<span class="badge">${t('fbHandled')}</span>` : ''}<span class="muted" style="margin-left:auto">${ago(v.created_at)}</span></div>
         <div class="fb-store" data-open="${s.id}"><b>${esc(s.n)}</b><span class="muted">${esc(fullAddr(s))}</span></div>
-        <div class="fb-by">${nameHtml(v.rep_name, true, v.rep_id)} · <span class="kbadge k-${kindOf(v)}">${esc(outcomeLabel(v))}</span>${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('casesWord') : ''}</div>
+        <div class="fb-by"><span class="fb-lbl">${t('fbBy')}</span> ${v.rep_name && v.rep_name !== '—' ? nameHtml(v.rep_name, true, v.rep_id) : `<b>${t('fbNoName')}</b>`} · <span class="kbadge k-${kindOf(v)}">${esc(outcomeLabel(v))}</span>${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('casesWord') : ''}</div>
         ${m.fb ? `<div class="fb-quote">“${esc(m.fb)}”</div>` : `<div class="muted" style="font-size:12.5px">${t('fbNoText')}</div>`}
         ${done.length ? `<div class="fb-steps">${done.map(st => `<div>${ICON.check}<span>${stepTxt(st)}</span></div>`).join('')}</div>` : ''}
+        ${canAdmin() ? `<button type="button" class="btn sm ghost fb-rm" data-rm="${v.id}">${ICON.trash}${t('rmShort')}</button>` : ''}
         ${low && canAdmin() ? `<div class="btn-row fb-acts">${FB_STEPS.map(k => done.some(x => x.k === k) ? '' : `<button type="button" class="btn sm" data-fb="${k}" data-v="${v.id}">${ICON[{ call: 'phone', visit: 'nav', driver: 'check' }[k]]}${t('fbStep_' + k)}</button>`).join('')}${mm.phone ? `<a class="btn sm ghost" href="${telHref(mm.phone)}">${ICON.phone}${esc(mm.phone)}</a>` : ''}</div>` : ''}
       </div>`; }).join('') : `<div class="empty-st">${t('fbEmpty')}</div>`}</div>`;
+}
+
+/* ---------- live users: realtime presence (who has the app open, active or away) + last-seen rows for offline */
+let presCh = null, lastAct = Date.now();
+['pointerdown', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, () => { const was = Date.now() - lastAct > 4 * 60000; lastAct = Date.now(); if (was) presTrack(); }, { passive: true }));
+async function presTrack() {
+  if (!presCh) return;
+  try { await presCh.track({ id: state.user.id, name: myName(), role: myRole(), at: Date.now(), act: lastAct, vis: !document.hidden, tab: state.tab }); } catch {}
+}
+function presSave() { if (sbUser) api.saveMeta('presence:' + state.user.id, { presence: true, id: state.user.id, name: myName(), role: myRole(), seen: new Date().toISOString() }); }
+document.addEventListener('visibilitychange', () => { presTrack(); presSave(); });
+setInterval(() => { presTrack(); if (!document.hidden) presSave(); }, 3 * 60000);
+function liveUsers() {
+  const U = {}, now = Date.now(), today0 = new Date(new Date().toDateString()).getTime();
+  const get = (id, name) => U[id] || (U[id] = { id, name: name || '—', online: false, active: false, seen: null, today: 0, cases: 0, last: null });
+  for (const [k, m] of Object.entries(state.meta)) if (k.startsWith('presence:') && m && m.id) { const u = get(m.id, m.name); u.seen = m.seen; if (m.name) u.name = m.name; }
+  for (const [k, arr] of Object.entries(state.presence || {})) { const p = arr[arr.length - 1] || {}; const u = get(p.id || k, p.name); u.online = true; if (p.name) u.name = p.name; u.active = !!p.vis && now - (p.act || p.at || 0) < 10 * 60000; u.tab = p.tab; u.seen = new Date(Math.max(+new Date(u.seen || 0), p.at || 0)).toISOString(); }
+  state.visits.forEach(v => { if (!v.rep_id) return; const u = get(v.rep_id, v.rep_name); const ts = new Date(v.created_at).getTime();
+    if (!u.last || v.created_at > u.last.created_at) u.last = v;
+    if (ts >= today0) { u.today++; u.cases += Object.values(actOf(v)?.items || {}).reduce((a, n) => a + n, 0); }
+    if (!u.seen || v.created_at > u.seen) u.seen = v.created_at; });
+  if (U[state.user.id]) { const me = U[state.user.id]; me.online = me.online || state.sync === 'live'; me.active = me.active || !document.hidden; }
+  return Object.values(U).map(u => { u.st = u.online ? (u.active ? (u.last && now - new Date(u.last.created_at).getTime() < 90 * 60000 ? 'working' : 'online') : 'away') : 'offline'; return u; })
+    .sort((a, b) => ['working', 'online', 'away', 'offline'].indexOf(a.st) - ['working', 'online', 'away', 'offline'].indexOf(b.st) || String(b.seen || '').localeCompare(String(a.seen || '')));
+}
+function renderLive() {
+  const el = $('#liveCard'); if (!el) return;
+  const U = liveUsers(), on = U.filter(u => u.online).length;
+  el.innerHTML = `<div class="card-h"><h2><span class="pl-live"><i></i></span><span>${t('luTitle')}</span></h2><span class="muted">${t('luCount', { n: on, m: U.length })}</span></div>
+    <p class="hint" style="margin-top:-4px">${t('luLede')}</p>
+    <div class="lu-list">${U.length ? U.map(u => `<div class="lu-row lu-${u.st}">
+      <span class="lu-av av${avClass(u.name, u.id)}">${esc((u.name || '?').slice(0, 2).toUpperCase())}<i class="lu-dot"></i></span>
+      <div class="lu-main"><b>${nameHtml(u.name, true, u.id)}</b><span class="lu-st">${t('lu_' + u.st)}${u.st === 'offline' || u.st === 'away' ? (u.seen ? ' · ' + t('luSeen', { w: ago(u.seen) }) : '') : ''}</span>
+        ${u.last ? `<span class="muted lu-last" data-open="${u.last.store_id}">${t('luLast')}: ${esc(outcomeLabel(u.last))} · ${esc(BYID[u.last.store_id]?.n || '')} · ${ago(u.last.created_at)}</span>` : ''}</div>
+      <div class="lu-today"><b class="num">${u.today}</b><span>${t('luVisits')}</span>${u.cases ? `<small>${fmtC(u.cases)} ${t('casesWord')}</small>` : ''}</div></div>`).join('') : `<div class="empty-st">${t('luEmpty')}</div>`}</div>`;
+}
+
+/* ---------- leaderboard: who sold the most, by category or single product, with full analytics */
+const lbState = { cat: 'all' };
+function lbMatch(p) { const c = lbState.cat; return c === 'all' || (c.startsWith('fam:') && familyOf(p) === c.slice(4)) || (c.startsWith('sku:') && p === c.slice(4)); }
+function renderBoard(V) {
+  const el = $('#boardCard'); if (!el) return;
+  const L = salesLines(V).filter(x => lbMatch(x.p)), priced = L.length && L.every(x => x.amt != null), anyPrice = L.some(x => x.amt != null);
+  const val = x => anyPrice ? (x.amt || 0) : x.n, fmtV = n => anyPrice ? fmtMoney2(n).replace(/\.\d\d$/, '') : fmtC(Math.round(n)) + ' ' + t('casesWord');
+  const R = {}; L.forEach(x => { const k = x.v.rep_id || x.v.rep_name, r = R[k] || (R[k] = { n: x.v.rep_name, id: x.v.rep_id, v: 0, c: 0, o: new Set(), st: new Set(), prods: {} }); r.v += val(x); r.c += x.n; r.o.add(x.v.id); r.st.add(x.s.id); r.prods[x.p] = (r.prods[x.p] || 0) + x.n; });
+  const reps = Object.values(R).sort((a, b) => b.v - a.v), tot = reps.reduce((a, r) => a + r.v, 0), max = Math.max(1, ...reps.map(r => r.v));
+  const famOpts = FAMILIES.map(([f]) => [`fam:${f}`, t('fam_' + f)]);
+  const catName = lbState.cat === 'all' ? t('lbAll') : lbState.cat.startsWith('fam:') ? t('fam_' + lbState.cat.slice(4)) : skuName(lbState.cat.slice(4));
+  // detail analytics for the chosen category
+  const byP = {}, byS = {}, nDays = wkState.per === 'all' ? 30 : wkState.per === 'today' ? 7 : +wkState.per, today0 = new Date(new Date().toDateString()).getTime(), days = Array(nDays).fill(0);
+  L.forEach(x => { byP[x.p] = (byP[x.p] || 0) + val(x); byS[x.s.id] = (byS[x.s.id] || 0) + val(x); const d = Math.round((today0 - new Date(new Date(x.v.created_at).toDateString()).getTime()) / DAY); if (d >= 0 && d < nDays) days[nDays - 1 - d] += val(x); });
+  const P = Object.entries(byP).sort((a, b) => b[1] - a[1]), S = Object.entries(byS).sort((a, b) => b[1] - a[1]).slice(0, 8), dmax = Math.max(1, ...days);
+  const cases = L.reduce((a, x) => a + x.n, 0), orders = new Set(L.map(x => x.v.id)).size;
+  el.innerHTML = `<div class="card-h"><h2>${ICON.star}<span>${t('lbTitle')}</span></h2><span class="muted">${esc(catName)}</span></div>
+    <p class="hint" style="margin-top:-4px">${t('lbLede')}</p>
+    <div class="lb-cats"><div class="chips scroller" id="lbChips">${[['all', t('lbAll')], ...famOpts].map(([k, l]) => `<button type="button" class="chip${lbState.cat === k ? ' on' : ''}" data-lb="${esc(k)}">${esc(l)}</button>`).join('')}</div>
+      <select id="lbSku" aria-label="${t('lbOne')}"><option value="">${t('lbOne')}</option>${PRODUCTS.map(([p]) => `<option value="sku:${esc(p)}"${lbState.cat === 'sku:' + p ? ' selected' : ''}>${esc(skuName(p))}</option>`).join('')}</select></div>
+    ${reps.length ? `<div class="lb-list">${reps.map((r, i) => `<div class="lb-row${i === 0 ? ' first' : ''}" style="--d:${(i * 0.07).toFixed(2)}s">
+        <span class="lb-rank">${i === 0 ? ICON.star : i + 1}</span>
+        <div class="lb-main"><div class="lb-top"><b>${nameHtml(r.n, true, r.id)}</b><span><b>${fmtV(r.v)}</b> · ${Math.round(r.v / (tot || 1) * 100)}%</span></div>
+          <span class="lb-bar"><i style="--w:${(r.v / max * 100).toFixed(1)}%"></i></span>
+          <small>${fmtC(r.c)} ${t('casesWord')} · ${r.o.size} ${t('slOrdersShort')} · ${r.st.size} ${t('lbStores')} · ${t('lbTop')}: ${esc(skuName(Object.entries(r.prods).sort((a, b) => b[1] - a[1])[0][0]))}</small></div></div>`).join('')}</div>
+      <div class="lb-detail">
+        <div class="sl-kpis"><div><b class="num">${fmtV(tot)}</b><span>${esc(catName)}${anyPrice && !priced ? ' · ' + t('admNoPrice') : ''}</span></div><div><b class="num">${fmtC(cases)}</b><span>${t('wkCases')}</span></div><div><b class="num">${orders}</b><span>${t('slOrders')}</span></div><div><b class="num">${Object.keys(byS).length}</b><span>${t('slStores')}</span></div></div>
+        <div class="sku-group">${t('lbTrend', { n: nDays })}</div>
+        <div class="lb-spark">${days.map((d, i) => `<i style="--h:${(d / dmax * 100).toFixed(1)}%;--d:${(i / nDays * 0.6).toFixed(2)}s" title="${dl2(today0 - (nDays - 1 - i) * DAY)}: ${fmtV(d)}"></i>`).join('')}</div>
+        <div class="grid2 adm-sub"><div><div class="sku-group">${t('lbByProd')}</div>${P.map(([p, v]) => `<div class="pl-mrow"><span>${esc(skuName(p))}</span><span class="pl-mbar"><i style="--w:${(v / P[0][1] * 100).toFixed(1)}%"></i></span><b>${fmtV(v)}</b></div>`).join('')}</div>
+          <div><div class="sku-group">${t('lbByStore')}</div>${S.map(([id, v]) => `<div class="adm-line" data-open="${id}"><span><b>${esc(BYID[id].n)}</b><small>${esc(BYID[id].c)}</small></span><span>${fmtV(v)}</span></div>`).join('')}</div></div>
+      </div>` : `<div class="empty-st">${t('lbEmpty')}</div>`}`;
+  enhanceScroller($('#lbChips'));
+  el.onclick = e => { const c = e.target.closest('[data-lb]'); if (c) { lbState.cat = c.dataset.lb; renderBoard(V); } };
+  $('#lbSku').onchange = e => { lbState.cat = e.target.value || 'all'; renderBoard(V); };
+}
+const dl2 = ts => new Date(ts).toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric' });
+
+/* ---------- clear Visit feedback / Not sure lists (bosses + dev). Nothing is deleted: items before the clear time are hidden, and the clear is logged */
+const clearedAt = k => (state.settings[k + 'Cleared'] || {}).at || '';
+const afterClear = (k, v) => v.created_at > clearedAt(k);
+function clearListModal(k) {
+  if (!canAdmin()) return;
+  const title = k === 'fb' ? t('fbTitle') : t('uqTitle');
+  $('#modalCard').innerHTML = `<h2>${t('clrTitle', { l: esc(title) })}</h2>
+    <p class="hint" style="margin-top:-4px">${k === 'fb' ? t('clrInfoFb') : t('clrInfoUq')}</p>
+    <label class="chk"><input type="checkbox" id="clrSure"> <span>${t('actClearSure')}</span></label>
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn ghost" id="clrC">${t('cancel')}</button><button type="button" class="btn primary" id="clrGo" style="flex:1" disabled>${t('clrBtn')}</button></div>`;
+  $('#modal').hidden = false;
+  $('#clrSure').onchange = e => { $('#clrGo').disabled = !e.target.checked; };
+  $('#clrC').onclick = () => { $('#modal').hidden = true; };
+  $('#clrGo').onclick = async () => {
+    const prev = state.settings[k + 'Cleared'] || null, rec = { at: new Date().toISOString(), by: myName(), id: state.user.id, list: k };
+    await api.saveSetting(k + 'Cleared', rec);
+    await api.saveSetting('actClearLog', (state.settings.actClearLog || []).concat([rec]).slice(-80));
+    $('#modal').hidden = true; bump(); renderAdmin(); refreshSoon();
+    toast(t('clrDone'), { label: t('undo'), fn: async () => { await api.saveSetting(k + 'Cleared', prev); await api.saveSetting('actClearLog', (state.settings.actClearLog || []).filter(x => x.at !== rec.at)); bump(); renderAdmin(); refreshSoon(); } });
+  };
+}
+
+/* ---------- mistakes: drivers report a wrong entry, only bosses/dev remove it; every removal is logged and posted to chat */
+const mkPending = () => state.visits.filter(v => BYID[v.store_id] && state.meta['order:' + v.id]?.mistake?.status === 'pending').sort((a, b) => b.created_at.localeCompare(a.created_at));
+function reportMistake(vid) {
+  const v = state.visits.find(x => x.id === vid); if (!v) return;
+  $('#modalCard').innerHTML = `<h2>${t('mkTitle')}</h2><p class="hint" style="margin-top:-4px">${esc(outcomeLabel(v))} · ${esc(BYID[v.store_id]?.n || '')} · ${ago(v.created_at)}</p>
+    <p class="hint">${t('mkInfo')}</p>
+    <label class="fld">${t('mkWhy')}<textarea id="mkWhy" maxlength="300" placeholder="${t('mkPh')}"></textarea></label>
+    <div class="btn-row"><button type="button" class="btn ghost" id="mkC">${t('cancel')}</button><button type="button" class="btn warn" id="mkGo" style="flex:1">${t('mkSend')}</button></div>`;
+  $('#modal').hidden = false;
+  $('#mkC').onclick = () => { $('#modal').hidden = true; };
+  $('#mkGo').onclick = async () => {
+    const why = $('#mkWhy').value.trim(); if (!why) { toast(t('mkNeed')); return; }
+    await api.saveMeta('order:' + vid, { mistake: { status: 'pending', by: myName(), id: state.user.id, at: new Date().toISOString(), reason: why } });
+    await postChat(t('mkChat', { k: outcomeLabel(v), s: BYID[v.store_id]?.n || '', why }), { mk: true, mkStore: v.store_id });
+    $('#modal').hidden = true; toast(t('mkSent')); bump(); refresh(); if (state.sel === v.store_id) openStore(v.store_id);
+  };
+}
+function removeEntryModal(vid) {
+  const v = state.visits.find(x => x.id === vid); if (!v || !canAdmin()) return;
+  const mk = state.meta['order:' + vid]?.mistake;
+  $('#modalCard').innerHTML = `<h2>${t('rmTitle')}</h2><p class="hint" style="margin-top:-4px">${nameHtml(v.rep_name, false, v.rep_id)} · ${esc(outcomeLabel(v))} · ${esc(BYID[v.store_id]?.n || '')} · ${ago(v.created_at)}</p>
+    ${actDetail(v) ? `<div class="wk-det" style="margin-bottom:10px">${actDetail(v)}</div>` : ''}${mk ? `<div class="ct-needs"><b>${t('mkDriverSays')}</b><div>${esc(mk.reason)}</div></div>` : ''}
+    <p class="hint">${t('rmInfo')}</p>
+    <label class="fld">${t('rmWhy')}<input type="text" id="rmWhy" maxlength="200" value="${esc(mk?.reason || '')}"></label>
+    <label class="chk"><input type="checkbox" id="rmSure"> <span>${t('rmSure')}</span></label>
+    <div class="btn-row" style="margin-top:12px"><button type="button" class="btn ghost" id="rmC">${t('cancel')}</button><button type="button" class="btn primary" id="rmGo" style="flex:1" disabled>${ICON.trash}${t('rmBtn')}</button></div>`;
+  $('#modal').hidden = false;
+  $('#rmSure').onchange = e => { $('#rmGo').disabled = !e.target.checked; };
+  $('#rmC').onclick = () => { $('#modal').hidden = true; };
+  $('#rmGo').onclick = async () => {
+    const why = $('#rmWhy').value.trim(), s = BYID[v.store_id];
+    const rec = { at: new Date().toISOString(), by: myName(), id: state.user.id, reason: why, flagged: mk ? mk.by : '', visit: v, act: state.meta['order:' + vid] || null };
+    await api.saveSetting('removedLog', (state.settings.removedLog || []).concat([rec]).slice(-200));
+    if (state.meta['order:' + vid]) await api.saveMeta('order:' + vid, { deleted: true, removed: { by: rec.by, at: rec.at, reason: why } });
+    await api.delVisit(v);
+    await postChat(t('rmChat', { d: v.rep_name || '—', k: outcomeLabel(v), s: s?.n || '', why: why || '—' }), { mk: true, mkStore: v.store_id });
+    $('#modal').hidden = true; toast(t('rmDone')); bump(); refresh(); renderAdmin();
+  };
+}
+async function keepEntry(vid) {
+  const v = state.visits.find(x => x.id === vid); if (!v || !canAdmin()) return;
+  const mk = state.meta['order:' + vid]?.mistake || {};
+  await api.saveMeta('order:' + vid, { mistake: Object.assign({}, mk, { status: 'kept', doneBy: myName(), doneAt: new Date().toISOString() }) });
+  await postChat(t('mkKeptChat', { d: v.rep_name || '—', k: outcomeLabel(v), s: BYID[v.store_id]?.n || '' }), { mk: true, mkStore: v.store_id });
+  toast(t('mkKept')); renderAdmin();
+}
+function renderMistakes() {
+  const el = $('#mkCard'); if (!el) return;
+  const list = mkPending(); el.hidden = !list.length;
+  if (!list.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="card-h"><h2>${ICON.undo}<span>${t('mkCardT')}</span><span class="badge winback pulse-badge">${list.length}</span></h2></div>
+    <p class="hint" style="margin-top:-4px">${t('mkCardL')}</p>
+    ${list.map(v => { const mk = state.meta['order:' + v.id].mistake, s = BYID[v.store_id]; return `<div class="mk-row">
+      <div class="fb-store" data-open="${s.id}"><b>${esc(s.n)}</b><span class="muted">${esc(s.c)} · <span class="kbadge k-${kindOf(v)}">${esc(outcomeLabel(v))}</span>${v.cases ? ' · ' + fmtC(v.cases) + ' ' + t('casesWord') : ''} · ${ago(v.created_at)}</span></div>
+      <div class="fb-by"><span class="fb-lbl">${t('fbBy')}</span> ${nameHtml(v.rep_name, true, v.rep_id)}</div>
+      ${actDetail(v) ? `<div class="wk-det">${actDetail(v)}</div>` : ''}
+      <div class="ct-needs"><b>${t('mkDriverSays')} · ${ago(mk.at)}</b><div>${esc(mk.reason)}</div></div>
+      <div class="btn-row"><button type="button" class="btn sm primary" data-rm="${v.id}">${ICON.trash}${t('rmBtn')}</button><button type="button" class="btn sm" data-keep="${v.id}">${t('mkKeepBtn')}</button></div></div>`; }).join('')}`;
 }
 
 /* ---------- admin $$$ sales: every sale logged in the app, by store, product, team member or day */
@@ -1318,10 +1477,12 @@ function renderWork() {
   $('#wkSum').innerHTML = S.length ? `<div class="wk-table"><div class="wk-tr wk-th"><span>${t('wkRep')}</span><span>${t('wkVisits')}</span><span>${t('wkCases')}</span><span>${t('kSale')}</span><span>${t('kSwap')}</span><span>${t('kCheckin')}</span><span>${t('kLead')}</span><span>${t('kUnsureShort')}</span></div>${S.map(r => `<div class="wk-tr"><span>${nameHtml(r.n, false, r.id)}</span><span>${r.visits}</span><span><b>${fmtC(r.cases)}</b></span><span>${r.sale}</span><span>${r.swap}</span><span>${r.checkin}</span><span>${r.lead}</span><span class="${r.unsure ? 'hot' : ''}">${r.unsure}</span></div>`).join('')}</div>` : '';
   const P = Object.entries(prod).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
   $('#wkProd').innerHTML = P.length ? `<div class="sku-group">${t('wkBrought')}</div><div class="pick-chips">${P.map(([p, n]) => `<span class="chip sm"><b>${fmtC(n)}</b>&nbsp;${esc(skuName(p))}</span>`).join('')}</div>` : '';
-  const clears = wkState.kind === 'all' && wkState.rep === 'all' ? (state.settings.actClearLog || []).map(c => ({ clear: true, created_at: c.at, rep_name: c.by, rep_id: c.id })) : [];
-  const feed = rows.concat(clears).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 150);
+  const clears = wkState.kind === 'all' && wkState.rep === 'all' ? (state.settings.actClearLog || []).map(c => ({ clear: true, created_at: c.at, rep_name: c.by, rep_id: c.id, list: c.list })) : [];
+  const removed = wkState.kind === 'all' && wkState.rep === 'all' ? (state.settings.removedLog || []).filter(r => new Date(r.at).getTime() >= admPeriodStart()).map(r => ({ removed: r, created_at: r.at, rep_name: r.by, rep_id: r.id })) : [];
+  const feed = rows.concat(clears, removed).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 150);
   $('#feed').innerHTML = feed.length ? feed.map(v => {
-    if (v.clear) return `<div class="feed-row clear-row"><span class="av${avClass(v.rep_name, v.rep_id)}">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div>${nameHtml(v.rep_name, false, v.rep_id)} · ${t('actClearedBy')}<div class="muted">${t('actClearedNote')}</div></div><span class="muted">${ago(v.created_at)}</span></div>`;
+    if (v.removed) { const r = v.removed, ov = r.visit || {}; return `<div class="feed-row clear-row rm-row"><span class="av${avClass(r.by, r.id)}">${esc((r.by || '?').slice(0, 2).toUpperCase())}</span><div>${nameHtml(r.by, false, r.id)} · ${r.self ? t('rmLogSelf') : t('rmLog', { d: esc(ov.rep_name || '—') })}<div class="muted">${esc(BYID[ov.store_id]?.n || '')}${ov.outcome ? ' · ' + esc(outcomeLabel(ov)) : ''}${r.reason ? ' · “' + esc(r.reason) + '”' : ''}</div></div><span class="muted">${ago(r.at)}</span></div>`; }
+    if (v.clear) return `<div class="feed-row clear-row"><span class="av${avClass(v.rep_name, v.rep_id)}">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div>${nameHtml(v.rep_name, false, v.rep_id)} · ${v.list === 'fb' ? t('clrLogFb') : v.list === 'uq' ? t('clrLogUq') : t('actClearedBy')}<div class="muted">${t('actClearedNote')}</div></div><span class="muted">${ago(v.created_at)}</span></div>`;
     const s = BYID[v.store_id], kd = kindOf(v), det = actDetail(v), m = actOf(v);
     return `<div class="feed-row wk-${kd}" data-open="${s.id}" style="cursor:pointer"><span class="av${avClass(v.rep_name, v.rep_id)}">${esc((v.rep_name || '?').slice(0, 2).toUpperCase())}</span><div><b>${nameHtml(v.rep_name, true, v.rep_id)}</b> <span class="kbadge k-${kd}">${esc(outcomeLabel(v))}</span>${v.cases ? ' · <b>' + fmtC(v.cases) + ' ' + t('casesWord') + '</b>' : ''}${kd === 'unsure' && m?.status && m.status !== 'open' ? ` <span class="badge ${m.status === 'won' ? 'ok' : ''}">${t('uqS_' + m.status)}</span>` : ''}
       <div class="muted">${esc(s.n)}, ${esc(s.c)}</div>${det ? `<div class="wk-det">${det}</div>` : ''}${noteText(v) ? `<div class="muted">“${esc(noteText(v))}”</div>` : ''}</div><span class="muted">${ago(v.created_at)}</span></div>`;
@@ -2170,7 +2331,7 @@ function openStore(id) {
       ${meta.ctAt ? `<div class="muted" style="margin:-2px 0 10px">${t('ctUpdated')} ${nameHtml(meta.ctBy || '—', true, meta.ctById)} · ${ago(meta.ctAt)}</div>` : ''}
       <button class="btn sm" type="submit">${t('save')}</button></form></div>
     ${s.p.length ? `<div class="sd-sec"><h3>${t('product')}</h3><table class="ptable"><thead><tr><th>${t('product')}</th><th>${t('storeRecent')}</th><th>2026</th></tr></thead><tbody>${[...s.p].sort((a, b) => b[2] - a[2]).map(([p, r, y]) => `<tr><td>${esc(p)}</td><td class="r${r < 0 ? ' neg' : ''}">${fmtC(r)}</td><td class="r${y < 0 ? ' neg' : ''}">${fmtC(y)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-    <div class="sd-sec"><h3>${t('history')}</h3><div class="hist">${hist.length ? hist.slice(0, 20).map(v => `<div><b>${esc(outcomeLabel(v))}</b>${v.cases ? ' · ' + fmtC(v.cases) : ''} · ${nameHtml(v.rep_name, false, v.rep_id)} · ${new Date(v.created_at).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${actDetail(v) ? `<div class="muted">${actDetail(v)}</div>` : ''}${(actOf(v)?.fbSteps || []).map(st => `<div class="fb-hist">${ICON.check}${t('fbStep_' + st.k)} · ${esc(st.by)} · ${ago(st.at)}</div>`).join('')}${noteText(v) ? `<div class="muted">${esc(noteText(v))}</div>` : ''}</div>`).join('') : `<div class="muted">${t('never')}</div>`}</div></div>
+    <div class="sd-sec"><h3>${t('history')}</h3><div class="hist">${hist.length ? hist.slice(0, 20).map(v => `<div><b>${esc(outcomeLabel(v))}</b>${v.cases ? ' · ' + fmtC(v.cases) : ''} · ${nameHtml(v.rep_name, false, v.rep_id)} · ${new Date(v.created_at).toLocaleString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}${actDetail(v) ? `<div class="muted">${actDetail(v)}</div>` : ''}${(() => { const mk = state.meta['order:' + v.id]?.mistake; if (mk?.status === 'pending') return `<div class="mk-flag">${ICON.undo}${t('mkPendingYou')}</div>`; if (mk?.status === 'kept') return `<div class="mk-flag kept">${t('mkKeptNote', { r: esc(mk.doneBy || '') })}</div>`; if (canAdmin()) return `<button type="button" class="mk-link" data-rm="${v.id}">${ICON.trash}${t('rmShort')}</button>`; if (v.rep_id === state.user.id && Date.now() - new Date(v.created_at).getTime() < 7 * DAY) return `<button type="button" class="mk-link" data-mk="${v.id}">${ICON.undo}${t('mkLink')}</button>`; return ''; })()}${(actOf(v)?.fbSteps || []).map(st => `<div class="fb-hist">${ICON.check}${t('fbStep_' + st.k)} · ${esc(st.by)} · ${ago(st.at)}</div>`).join('')}${noteText(v) ? `<div class="muted">${esc(noteText(v))}</div>` : ''}</div>`).join('') : `<div class="muted">${t('never')}</div>`}</div></div>
     <div class="sd-sec"><h3>${t('mapPin')}</h3><div class="btn-row"><button class="btn sm" type="button" data-act="place" data-id="${id}">${t('placePin')}</button>${ll(id) ? `<button class="btn sm" type="button" data-act="drag" data-id="${id}">${t('movePin')}</button>` : ''}</div></div>
     <div class="sticky-acts"><button class="btn" type="button" data-act="${inR ? 'unroute' : 'route'}" data-id="${id}">${inR ? ICON.check + t('inRoute') : '+ ' + t('addToRoute')}</button><button class="btn warn" type="button" data-act="unsure" data-id="${id}">${ICON.eye}${t('kUnsureShort')}</button><button class="btn ok" type="button" data-act="visit" data-id="${id}">${ICON.check}${t('markVisited')}</button></div>`;
   $('#sheet').hidden = false; $('#scrim').hidden = false;
@@ -2258,7 +2419,7 @@ function visitModal(id, start) {
     if (bid === 'boxExp') { const ev = expValue({ expired: qtyOf('boxExp'), expUnit }); $('#expTot').textContent = cases ? `${fmtC(cases)} ${expUnit === 'case' ? t('casesWord') : t('itemsWord')}${ev.val ? ' · −' + fmtMoney2(ev.val) + (ev.priced ? '' : '+') : ''}` : ''; return; }
     const tot = $('#' + bid + ' .tot'); if (tot) tot.textContent = cases ? `${fmtC(cases)} ${t('casesWord')}${bid === 'boxSale' && amt ? ' · ' + fmtMoney2(amt) + (priced ? '' : '+') : ''}` : '';
   });
-  MC.addEventListener('click', e => {
+  MC.onclick = e => {
     const b2 = e.target.closest('.st-m,.st-p');
     if (b2) { const inp = b2.parentElement.querySelector('input'); inp.value = Math.max(0, (+inp.value || 0) + (b2.classList.contains('st-p') ? 1 : -1)) || ''; upd(); return; }
     const c = e.target.closest('[data-int],[data-why]'); if (c) { c.classList.toggle('on'); return; }
@@ -2266,8 +2427,8 @@ function visitModal(id, start) {
     const eu = e.target.closest('[data-eu]'); if (eu) { expUnit = eu.dataset.eu; $$('#modalCard [data-eu]').forEach(x => x.classList.toggle('on', x === eu)); upd(); return; }
     const st = e.target.closest('[data-stock]'); if (st) { $$('#modalCard [data-stock]').forEach(x => x.classList.toggle('on', x === st)); return; }
     const o = e.target.closest('[data-o]'); if (o) setKind(o.dataset.o);
-  });
-  MC.addEventListener('input', upd);
+  };
+  MC.oninput = upd;
   function setKind(k) {
     pick = k;
     $$('#modalCard [data-o]').forEach(x => x.classList.toggle('on', x.dataset.o === k));
@@ -2316,16 +2477,16 @@ function visitModal(id, start) {
     if (state.sel === id) openStore(id);
     const covers = COVER_OUTCOMES.has(KINDS[pick]);
     if (covers) { SFX.play('complete'); celebrate(); } else if (pick === 'unsure') SFX.play('team-complete');
-    toast(pick === 'unsure' ? t('wUnsureSaved') : covers ? t('visitSaved') : t('attemptSaved'), { label: t('undo'), fn: async () => { await api.delVisit(v); if (state.meta['order:' + v.id]) await api.saveMeta('order:' + v.id, { deleted: true }); refresh(); if (state.sel === id) openStore(id); toast(t('undone')); } });
+    toast(pick === 'unsure' ? t('wUnsureSaved') : covers ? t('visitSaved') : t('attemptSaved'), { label: t('undo'), fn: async () => { await api.saveSetting('removedLog', (state.settings.removedLog || []).concat([{ at: new Date().toISOString(), by: myName(), id: state.user.id, reason: t('rmUndoReason'), visit: v, act: state.meta['order:' + v.id] || null, self: true }]).slice(-200)); await api.delVisit(v); if (state.meta['order:' + v.id]) await api.saveMeta('order:' + v.id, { deleted: true }); refresh(); if (state.sel === id) openStore(id); toast(t('undone')); } });
   };
 }
 /* ---------- "not sure" queue: store owner undecided, a boss looks into it */
-const unsureOpen = () => state.visits.filter(v => kindOf(v) === 'unsure').map(v => ({ v, m: actOf(v) || {} })).filter(x => !x.m.status || x.m.status === 'open' || x.m.status === 'claimed').sort((a, b) => b.v.created_at.localeCompare(a.v.created_at));
+const unsureOpen = () => state.visits.filter(v => kindOf(v) === 'unsure' && afterClear('uq', v)).map(v => ({ v, m: actOf(v) || {} })).filter(x => !x.m.status || x.m.status === 'open' || x.m.status === 'claimed').sort((a, b) => b.v.created_at.localeCompare(a.v.created_at));
 function renderUnsure() {
   const el = $('#unsureCard'); if (!el) return;
   const list = unsureOpen(), adm = canAdmin();
   el.hidden = !list.length && !adm;
-  el.innerHTML = `<div class="card-h"><h2>${ICON.eye}<span>${t('uqTitle')}</span>${list.length ? `<span class="badge winback">${list.length}</span>` : ''}</h2></div>
+  el.innerHTML = `<div class="card-h"><h2>${ICON.eye}<span>${t('uqTitle')}</span>${list.length ? `<span class="badge winback">${list.length}</span>` : ''}</h2>${adm && list.length ? `<button type="button" class="btn sm ghost" data-clr="uq">${ICON.trash}${t('actClear')}</button>` : ''}</div>${clearedAt('uq') ? `<p class="muted clr-note">${t('clrBy', { r: esc(state.settings.uqCleared.by || '—'), w: ago(state.settings.uqCleared.at) })}</p>` : ''}
     <p class="hint" style="margin-top:-4px">${t('uqLede')}</p>
     <div class="uq-list">${list.length ? list.map(({ v, m }) => { const s = BYID[v.store_id]; if (!s) return ''; const c = m.contact || {}, mm = state.meta[s.id] || {}, ph = c.phone || mm.phone;
       return `<div class="uq-row${m.status === 'claimed' ? ' claimed' : ''}">
@@ -2338,7 +2499,7 @@ function renderUnsure() {
           ${m.status === 'claimed' && m.claim ? `<div>${ICON.nav}<span>${t('uqClaimed', { r: nameHtml(m.claim.by, true, m.claim.id) })} · ${ago(m.claim.at)}</span></div>` : ''}</div>
         <div class="btn-row">${ph ? `<a class="btn sm primary" href="${telHref(ph)}">${ICON.phone}${t('ctCall')}</a>` : ''}<a class="btn sm" href="${gUrl(s)}" target="_blank" rel="noopener">${ICON.nav}${t('ctDirections')}</a>
           ${adm ? `${m.status !== 'claimed' ? `<button type="button" class="btn sm" data-uq="claim" data-v="${v.id}">${t('uqGo')}</button>` : ''}<button type="button" class="btn sm ok" data-uq="won" data-v="${v.id}">${ICON.check}${t('uqWon')}</button><button type="button" class="btn sm ghost" data-uq="lost" data-v="${v.id}">${t('uqLost')}</button>` : ''}
-          <button type="button" class="btn sm ghost" data-open="${s.id}">${t('ctOpen')}</button></div></div>`; }).join('') : `<div class="empty-st">${t('uqEmpty')}</div>`}</div>`;
+          <button type="button" class="btn sm ghost" data-open="${s.id}">${t('ctOpen')}</button>${adm ? `<button type="button" class="btn sm ghost" data-rm="${v.id}">${ICON.trash}${t('rmShort')}</button>` : ''}</div></div>`; }).join('') : `<div class="empty-st">${t('uqEmpty')}</div>`}</div>`;
 }
 async function unsureAct(kind, vid) {
   const v = state.visits.find(x => x.id === vid); if (!v || !canAdmin()) return;
@@ -2418,7 +2579,7 @@ function go(tab) {
   if (tab === 'revenue') renderRevenue();
   if (tab === 'team') { renderTeam(); renderChat(); renderQb(); renderContacts(); }
   if (tab === 'admin') renderAdmin();
-  renderChatBadge(); renderAdminNav();
+  renderChatBadge(); renderAdminNav(); presTrack();
 }
 function refresh() {
   bump();
@@ -2465,7 +2626,7 @@ function bind() {
   // keep the app UI from zooming on phones; pinch-zoom still works inside the maps
   document.addEventListener('gesturestart', e => { if (!e.target.closest?.('.leaflet-container')) e.preventDefault(); });
   document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !e.target.closest?.('.leaflet-container')) e.preventDefault(); }, { passive: false });
-  let lastTap = 0; document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTap < 300 && !e.target.closest?.('.leaflet-container,input,textarea,select')) e.preventDefault(); lastTap = n; }, { passive: false });
+  // double-tap zoom is turned off with CSS touch-action instead, so quick taps on chips, stars and +/- are never swallowed
   ['#countyMap', '#countyPri', '#countyRev', '#countyRoute', '#countyChains', '#regionBar', '#fPri', '#fMore', '#terrChips', '#cityChips', '#priSeg'].forEach(q => enhanceScroller($(q)));
   document.addEventListener('click', e => {
     const tgt = e.target;
@@ -2481,6 +2642,10 @@ function bind() {
     const chr = tgt.closest('[data-chain-route]'); if (chr) { const ids = VIEW().filter(x => chainOf(x).name === chr.dataset.chainRoute && !coverInfo(x.id).covered).map(x => x.id); addToRoute(ids); toast('+ ' + ids.length); go('route'); return; }
     const chc = tgt.closest('[data-chain]'); if (chc) { state.chainSel = state.chainSel === chc.dataset.chain ? '' : chc.dataset.chain; renderChains(); if (state.chainSel) setTimeout(() => $('#chainDetail').scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); return; }
     const ap = tgt.closest('[data-admper]'); if (ap) { wkState.per = ap.dataset.admper; renderAdmin(); return; }
+    const rmb = tgt.closest('[data-rm]'); if (rmb) { removeEntryModal(rmb.dataset.rm); return; }
+    const kpb = tgt.closest('[data-keep]'); if (kpb) { keepEntry(kpb.dataset.keep); return; }
+    const mkb = tgt.closest('[data-mk]'); if (mkb) { reportMistake(mkb.dataset.mk); return; }
+    const clr = tgt.closest('[data-clr]'); if (clr) { clearListModal(clr.dataset.clr); return; }
     const fbb = tgt.closest('[data-fb]'); if (fbb) { fbAct(fbb.dataset.fb, fbb.dataset.v); return; }
     const uq = tgt.closest('[data-uq]'); if (uq) { unsureAct(uq.dataset.uq, uq.dataset.v); return; }
     const sfx = tgt.closest('[data-sfx]'); if (sfx) { SFX.play(sfx.dataset.sfx); if (sfx.dataset.sfx === 'complete') celebrate(); return; }
@@ -2526,6 +2691,7 @@ function bind() {
   $('#sheetClose').addEventListener('click', closeSheet);
   $('#scrim').addEventListener('click', closeSheet);
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') $('#modal').hidden = true; });
+  new MutationObserver(() => { if ($('#modal').hidden) { $('#modalCard').onclick = null; $('#modalCard').oninput = null; } }).observe($('#modal'), { attributes: true, attributeFilter: ['hidden'] });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (!$('#modal').hidden) $('#modal').hidden = true; else closeSheet(); } });
   $('#clearRoute').addEventListener('click', () => { state.route.ids = []; state.route.skipped = []; saveRoute(); refresh(); });
   $('#startMode').addEventListener('change', e => { state.route.startMode = e.target.value; saveRoute(); if (e.target.value === 'gps') locate(() => renderRoute()); else renderRoute(); });
