@@ -1,0 +1,67 @@
+# Builds the offline San Joaquin County map and publishes Ruta360 to GitHub Pages.
+# Settings → Pages → Source must be "GitHub Actions".
+name: Deploy Ruta360
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: "17 9 1 * *"   # refresh the offline map on the 1st of every month
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pmtiles tool (open source, Protomaps)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo protomaps/go-pmtiles --pattern '*_Linux_x86_64.tar.gz' -O pmtiles.tgz
+          tar xzf pmtiles.tgz pmtiles
+          sudo mv pmtiles /usr/local/bin/pmtiles
+          pmtiles version || true
+
+      - name: Cut the offline map (OpenStreetMap data, San Joaquin County)
+        continue-on-error: true
+        run: |
+          mkdir -p map
+          for d in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do
+            day=$(date -u -d "-$d day" +%Y%m%d)
+            url="https://build.protomaps.com/$day.pmtiles"
+            if curl -sfI "$url" > /dev/null; then
+              echo "Using $url"
+              pmtiles extract "$url" map/sanjoaquin.pmtiles --bbox=-121.70,37.40,-120.80,38.36 --maxzoom=15 && break
+            fi
+          done
+          ls -la map
+
+      - name: Pre-locate all stores (US Census + OpenStreetMap)
+        continue-on-error: true
+        run: python3 scripts/geocode.py
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
