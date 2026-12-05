@@ -60,6 +60,7 @@ const ICON = {
   pin: '<svg viewBox="0 0 24 24"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21Z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
   cam: '<svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.6"/></svg>',
   bell: '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15L6 16Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg>',
+  route2: '<svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="6" r="2.4"/><path d="M8.4 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.6"/></svg>',
   star: '<svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
@@ -1072,7 +1073,7 @@ function renderAdmin() {
     + K(pl.length, t('admNew'), 'good') + K((byKind.checkin || 0) + (byKind.lead || 0), t('admChecks'), '', `${byKind.checkin || 0} ${t('kCheckin').toLowerCase()} · ${byKind.lead || 0} ${t('kLead').toLowerCase()}`)
     + K(byKind.swap || 0, t('kSwap')) + K(uq.length, t('kUnsureShort'), uq.length ? 'hot' : '')
     + (() => { const r = V.map(v => actOf(v)?.rating).filter(Boolean), a = r.length ? r.reduce((x, y) => x + y, 0) / r.length : 0, lo = fbOpen().length; return K(r.length ? a.toFixed(1) + '★' : '—', t('fbAvgK'), lo ? 'hot' : r.length ? 'good' : '', lo ? t('fbOpenK', { n: lo }) : r.length ? t('fbCount', { n: r.length }) : ''); })();
-  renderMistakes(); renderGps(); renderPulse(); renderLive(); renderBoard(V); renderFeedback(V); renderPhotos(V); renderUnsure(); renderSales(V); renderQb(); renderPrices(); renderAdmSettings(); renderExpired(V); renderPlacements(pl); renderChecks(V); renderWork(); renderPacks();
+  renderMistakes(); renderGps(); renderPulse(); renderLive(); renderRecap(); renderBoard(V); renderFeedback(V); renderPhotos(V); renderUnsure(); renderSales(V); renderQb(); renderPrices(); renderAdmSettings(); renderExpired(V); renderPlacements(pl); renderChecks(V); renderWork(); renderPacks();
 }
 /* ---------- admin live pulse: animated income chart, growth vs previous period, product mix */
 let pulseSig = '';
@@ -1403,6 +1404,88 @@ function renderMistakes() {
       ${actDetail(v) ? `<div class="wk-det">${actDetail(v)}</div>` : ''}
       <div class="ct-needs"><b>${t('mkDriverSays')} · ${ago(mk.at)}</b><div>${esc(mk.reason)}</div></div>
       <div class="btn-row"><button type="button" class="btn sm primary" data-rm="${v.id}">${ICON.trash}${t('rmBtn')}</button><button type="button" class="btn sm" data-keep="${v.id}">${t('mkKeepBtn')}</button></div></div>`; }).join('')}`;
+}
+
+/* ---------- day recap (admin): each person's check-ins in order on a map, with miles traveled.
+   Location comes only from visits/check-ins (saved when a visit is logged), not continuous tracking.
+   Miles: real road distance from the free OSRM router when online; otherwise straight-line × 1.3. */
+const rcState = { day: null, who: null };
+let rcMap = null, rcLayer = null;
+const ROAD_FACTOR = 1.3;
+const dayKey = d => new Date(d).toLocaleDateString('en-CA');
+function stopsFor(who, day) {
+  return state.visits.filter(v => (v.rep_id || v.rep_name) === who && dayKey(v.created_at) === day && BYID[v.store_id])
+    .sort((a, b) => a.created_at.localeCompare(b.created_at))
+    .map(v => { const g = gpsOf(v), c = g && g.lat != null ? [g.lat, g.lng] : ll(v.store_id); return c ? { v, c, own: !!(g && g.lat != null) } : null; })
+    .filter(Boolean);
+}
+function straightMiles(stops) { let m = 0; for (let i = 1; i < stops.length; i++) m += hav(stops[i - 1].c, stops[i].c); return m; }
+const roadCache = {};
+async function roadMiles(stops) {
+  if (stops.length < 2) return 0;
+  const key = stops.map(x => x.c.map(n => n.toFixed(4)).join(',')).join(';');
+  if (key in roadCache) return roadCache[key];
+  if (!navigator.onLine || stops.length > 90) return null;
+  try {
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${stops.map(x => x.c[1].toFixed(5) + ',' + x.c[0].toFixed(5)).join(';')}?overview=full&geometries=geojson`);
+    const j = await r.json(); if (j.code !== 'Ok') return null;
+    return (roadCache[key] = { mi: j.routes[0].distance / 1609.34, min: j.routes[0].duration / 60, geo: j.routes[0].geometry.coordinates.map(([x, y]) => [y, x]) });
+  } catch { return null; }
+}
+function peopleOn(day) {
+  const P = {}; state.visits.forEach(v => { if (dayKey(v.created_at) !== day) return; const k = v.rep_id || v.rep_name; (P[k] = P[k] || { k, n: v.rep_name, id: v.rep_id, c: 0 }).c++; });
+  return Object.values(P).sort((a, b) => b.c - a.c);
+}
+async function renderRecap() {
+  const el = $('#recapCard'); if (!el || !canAdmin()) return;
+  const days = [...new Set(state.visits.map(v => dayKey(v.created_at)))].sort().reverse();
+  if (!rcState.day || !days.includes(rcState.day)) rcState.day = days[0] || dayKey(Date.now());
+  const ppl = peopleOn(rcState.day);
+  if (!ppl.some(p => p.k === rcState.who)) rcState.who = ppl[0]?.k || null;
+  const stops = rcState.who ? stopsFor(rcState.who, rcState.day) : [];
+  const sig = [rcState.day, rcState.who, stops.length, stops[stops.length - 1]?.v.id, ppl.length, wkState.per, state.lang, state.visits.length].join('|');
+  if (el.dataset.sig === sig && rcMap) return; el.dataset.sig = sig;
+  const sm = straightMiles(stops) * ROAD_FACTOR, loc = state.lang === 'es' ? 'es-US' : 'en-US';
+  const tm = d => new Date(d).toLocaleTimeString(loc, { hour: 'numeric', minute: '2-digit' });
+  const first = stops[0]?.v.created_at, last = stops[stops.length - 1]?.v.created_at;
+  const cases = stops.reduce((a, x) => a + (+x.v.cases || 0), 0);
+  // mileage leaderboard for the admin period
+  const since = admPeriodStart(), M = {};
+  const byPD = {}; state.visits.forEach(v => { if (new Date(v.created_at).getTime() < since) return; const k = (v.rep_id || v.rep_name) + '|' + dayKey(v.created_at); (byPD[k] = byPD[k] || []).push(v); });
+  for (const [k, vs] of Object.entries(byPD)) { const [who] = k.split('|'); const st = stopsFor(who, dayKey(vs[0].created_at)); const m = M[who] || (M[who] = { n: vs[0].rep_name, id: vs[0].rep_id, mi: 0, days: 0, stops: 0 }); m.mi += straightMiles(st) * ROAD_FACTOR; m.days++; m.stops += st.length; }
+  const ML = Object.values(M).sort((a, b) => b.mi - a.mi);
+  el.innerHTML = `<div class="card-h"><h2>${ICON.route2}<span>${t('rcTitle')}</span></h2><span class="muted">${t('rcAdminOnly')}</span></div>
+    <p class="hint" style="margin-top:-4px">${t('rcLede')}</p>
+    <div class="rc-tools"><select id="rcDay" aria-label="${t('rcDay')}">${(days.length ? days : [rcState.day]).slice(0, 120).map(d => `<option value="${d}"${d === rcState.day ? ' selected' : ''}>${new Date(d + 'T12:00:00').toLocaleDateString(loc, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}</option>`).join('')}</select>
+      <div class="chips scroller" id="rcWho">${ppl.map(p => `<button type="button" class="chip${p.k === rcState.who ? ' on' : ''}" data-rcwho="${esc(p.k)}">${nameHtml(p.n, false, p.id)} <small>${p.c}</small></button>`).join('') || `<span class="muted">${t('rcNobody')}</span>`}</div></div>
+    ${stops.length ? `<div class="rc-kpis"><div><b class="num" id="rcMi">${fmtN(sm, 1)}</b><span id="rcMiL">${t('rcMilesEst')}</span></div><div><b class="num">${stops.length}</b><span>${t('rcStops')}</span></div><div><b class="num">${tm(first)}–${tm(last)}</b><span>${t('rcSpan')}</span></div><div><b class="num">${fmtC(cases)}</b><span>${t('wkCases')}</span></div></div>
+      <div class="rc-map" id="recapMap"></div>
+      <ol class="rc-tl">${stops.map((x, i) => `<li data-rci="${i}"><span class="rc-n">${i + 1}</span><div><b>${esc(BYID[x.v.store_id].n)}</b><span class="muted">${tm(x.v.created_at)} · <span class="kbadge k-${kindOf(x.v)}">${esc(outcomeLabel(x.v))}</span>${x.v.cases ? ' · ' + fmtC(x.v.cases) + ' ' + t('casesWord') : ''}</span>
+        <span class="rc-sub">${x.own ? gpsBadge(x.v) : `<span class="gps-b bad">${ICON.pin}${t('rcNoGps')}</span>`}${i ? ` · ${fmtN(hav(stops[i - 1].c, x.c) * ROAD_FACTOR, 1)} mi ${t('rcFromPrev')}` : ''}</span></div></li>`).join('')}</ol>`
+      : `<div class="empty-st">${t('rcEmpty')}</div>`}
+    ${ML.length ? `<div class="sku-group" style="margin-top:14px">${t('rcMileT')}</div><div class="rc-ml">${ML.map(m => `<div class="adm-line"><span>${nameHtml(m.n, true, m.id)}<small>${t('rcMileSub', { d: m.days, s: m.stops })}</small></span><span><b>${fmtN(m.mi, 1)} mi</b></span></div>`).join('')}</div><p class="hint" style="font-size:11.5px">${t('rcMileNote')}</p>` : ''}`;
+  enhanceScroller($('#rcWho'));
+  $('#rcDay').onchange = e => { rcState.day = e.target.value; rcState.who = null; el.dataset.sig = ''; renderRecap(); };
+  el.onclick = e => { const w = e.target.closest('[data-rcwho]'); if (w) { rcState.who = w.dataset.rcwho; el.dataset.sig = ''; renderRecap(); return; } const li = e.target.closest('[data-rci]'); if (li && rcMap) { const x = stops[+li.dataset.rci]; rcMap.setView(x.c, 16); } };
+  // map
+  if (rcMap) { try { rcMap.remove(); } catch {} rcMap = null; }
+  const mel = $('#recapMap'); if (!mel || !stops.length) return;
+  rcMap = L.map(mel, { zoomControl: true, attributionControl: true, scrollWheelZoom: false });
+  let tg = tileGroup(state.base === 'offline' ? 'offline' : 'streets', alt => { rcMap.removeLayer(tg); tg = tileGroup(alt).addTo(rcMap); }).addTo(rcMap);
+  rcMap.attributionControl.setPrefix(false);
+  rcLayer = L.layerGroup().addTo(rcMap);
+  const line = L.polyline(stops.map(x => x.c), { color: '#ff3347', weight: 3, opacity: .55, dashArray: '6 8' }).addTo(rcLayer);
+  stops.forEach((x, i) => L.marker(x.c, { icon: L.divIcon({ className: '', html: `<div class="rc-pin${i === stops.length - 1 ? ' last' : ''}${x.own ? '' : ' nogps'}">${i + 1}</div>`, iconSize: [28, 28], iconAnchor: [14, 14] }) })
+    .bindTooltip(`${i + 1}. ${esc(BYID[x.v.store_id].n)} · ${tm(x.v.created_at)}`).on('click', () => openStore(x.v.store_id)).addTo(rcLayer));
+  rcMap.fitBounds(L.latLngBounds(stops.map(x => x.c)).pad(0.25), { maxZoom: 15 });
+  setTimeout(() => rcMap && rcMap.invalidateSize(), 80);
+  const key = rcState.day + rcState.who;
+  const rd = await roadMiles(stops);
+  if (rd && rcMap && rcState.day + rcState.who === key && $('#rcMi')) {
+    rcLayer.removeLayer(line);
+    L.polyline(rd.geo, { color: '#ff3347', weight: 4, opacity: .85 }).addTo(rcLayer);
+    $('#rcMi').textContent = fmtN(rd.mi, 1); $('#rcMiL').textContent = t('rcMilesRoad', { m: Math.round(rd.min) });
+  }
 }
 
 /* ---------- admin $$$ sales: every sale logged in the app, by store, product, team member or day */

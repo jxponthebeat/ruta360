@@ -983,3 +983,25 @@ select{text-overflow:ellipsis}
 @keyframes iosBob{0%,100%{translate:0 0}50%{translate:0 8px}}
 .ipad .ios-arrow{animation-name:iosBobUp}@keyframes iosBobUp{0%,100%{translate:0 0}50%{translate:0 -8px}}
 @media (prefers-reduced-motion:reduce){.ios-arrow,.ios-sheet{animation:none}}
+/* day recap */
+.recap-card .card-h h2{display:flex;align-items:center;gap:8px}.recap-card h2 svg{width:18px;height:18px;color:var(--red2)}
+.rc-tools{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}.rc-tools select{width:100%}
+#rcWho .chip small{opacity:.7;font-weight:800;margin-left:4px}
+.rc-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:10px}
+.rc-kpis div{background:var(--panel2);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:2px}
+.rc-kpis div:first-child{background:linear-gradient(135deg,rgba(232,0,28,.22),rgba(232,0,28,.06))}
+.rc-kpis b{font-size:18px}.rc-kpis span{font-size:11.5px;color:var(--mute)}
+@media (max-width:560px){.rc-kpis{grid-template-columns:1fr 1fr}}
+.rc-map{height:min(52vh,420px);border-radius:16px;overflow:hidden;border:1px solid var(--line2);margin-bottom:12px;isolation:isolate}
+.rc-pin{width:28px;height:28px;border-radius:50%;background:var(--red);color:#fff;font:800 12px/28px var(--ft);text-align:center;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.45)}
+.rc-pin.last{background:#3ddc84;color:#03210f;animation:fbPulse 1.6s ease-in-out infinite}
+.rc-pin.nogps{background:#5c6068}
+.rc-tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;position:relative}
+.rc-tl li{display:grid;grid-template-columns:28px 1fr;gap:10px;padding:8px 0;position:relative;cursor:pointer}
+.rc-tl li:not(:last-child)::before{content:"";position:absolute;left:13px;top:36px;bottom:-8px;width:2px;background:linear-gradient(var(--red),rgba(232,0,28,.2))}
+.rc-n{width:28px;height:28px;border-radius:50%;background:var(--panel3);display:grid;place-items:center;font:800 12px var(--ft);position:relative;z-index:1}
+.rc-tl li:last-child .rc-n{background:#3ddc84;color:#03210f}
+.rc-tl li>div{display:flex;flex-direction:column;gap:2px;min-width:0}.rc-tl li span{font-size:12.5px}
+.rc-sub{display:flex;flex-wrap:wrap;gap:4px;align-items:center;color:var(--mute)}
+/* map lines: don't let the global icon size (svg 20px) shrink Leaflet's drawing layer */
+.leaflet-overlay-pane svg,.leaflet-pane > svg{width:auto;height:auto;max-width:none;fill:initial;stroke:initial;stroke-width:initial}
