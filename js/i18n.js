@@ -2,7 +2,7 @@
 window.I18N = {
   en: {
     tagline: "Territory intelligence",
-    legend: "Legend", offlineMap: "Offline map", offSaved: "Saved on this device ({mb} MB). The map works with no signal.", offSaving: "Saving the San Joaquin County map to this device… keep the app open on Wi-Fi.", offNone: "Not built yet. The GitHub Action creates it on deploy; until then the map loads online and caches the areas you view.", liveView: "Live street view", viewStreets: "Streets", viewSat: "Satellite", streetView: "Street View", noLocYet: "Map location not confirmed yet. Use Place pin below.", layer_streets: "Map: streets (OpenStreetMap)", layer_sat: "Map: satellite imagery",
+    legend: "Legend", password: "Password", badLogin: "Wrong email or password. Ask your manager to check your account.", offlineMap: "Offline map", offSaved: "Saved on this device ({mb} MB). The map works with no signal.", offSaving: "Saving the San Joaquin County map to this device… keep the app open on Wi-Fi.", offNone: "Not built yet. The GitHub Action creates it on deploy; until then the map loads online and caches the areas you view.", liveView: "Live street view", viewStreets: "Streets", viewSat: "Satellite", streetView: "Street View", noLocYet: "Map location not confirmed yet. Use Place pin below.", layer_streets: "Map: streets (OpenStreetMap)", layer_sat: "Map: satellite imagery",
     allRegions: "All regions", reg_stkn: "North Stockton", reg_stkc: "Central Stockton", reg_stks: "South Stockton", reg_north: "Lodi & North County", reg_south: "Manteca & South County", reg_west: "Tracy & West",
     regStores: "Stores", regPending: "Pending", regCheck: "To check", regCases: "2026 cases", routeRegion: "Route this region", regionHint: "Regions follow the store locations. Stockton is split at March Ln and Charter Way.",
     confirmed: "Confirmed", nextCheck: "next check-in {d}", followDue: "15-day check-in due",
@@ -14,7 +14,7 @@ window.I18N = {
     cycleRule: "Serviced stores turn green and come back as a check-in task after {d} days. A great $$$ state means {q}+ cases every 13 weeks.",
     weeklyPace: "weekly pace vs earlier in the year", gapShort: "needs {n} more cases / 13 wks",
     syncHow: "Free setup takes about 5 minutes: see README.md in the project for the steps and the SQL to paste.",
-    signInHint: "Team sync is connected. Sign in with your work email to see and share live updates.",
+    signInHint: "Team sync is connected. Sign in with the email and password your manager gave you to see and share live updates.",
     cycleHint: "After a visit the store shows a green check. After {d} days it turns into a check-in task (eye icon) so nothing goes cold.",
     qPending: "{n} still being located", viewPlace: "View place", mapPin: "Map pin",
     confirmHint: "Order, no order and follow-up mark the store as serviced (green check) for {d} days. Closed logs the attempt and keeps it pending.",
@@ -110,7 +110,7 @@ window.I18N = {
   },
   es: {
     tagline: "Inteligencia de territorio",
-    legend: "Leyenda", offlineMap: "Mapa sin conexión", offSaved: "Guardado en este dispositivo ({mb} MB). El mapa funciona sin señal.", offSaving: "Guardando el mapa del condado de San Joaquín… deja la app abierta con Wi-Fi.", offNone: "Aún no se crea. La acción de GitHub lo genera al publicar; mientras tanto el mapa carga en línea y guarda las zonas que ves.", liveView: "Vista en vivo de la calle", viewStreets: "Calles", viewSat: "Satélite", streetView: "Street View", noLocYet: "Ubicación aún sin confirmar. Usa Colocar pin abajo.", layer_streets: "Mapa: OpenStreetMap estándar", layer_sat: "Mapa: imagen satelital",
+    legend: "Leyenda", password: "Contraseña", badLogin: "Correo o contraseña incorrectos. Pide a tu gerente que revise tu cuenta.", offlineMap: "Mapa sin conexión", offSaved: "Guardado en este dispositivo ({mb} MB). El mapa funciona sin señal.", offSaving: "Guardando el mapa del condado de San Joaquín… deja la app abierta con Wi-Fi.", offNone: "Aún no se crea. La acción de GitHub lo genera al publicar; mientras tanto el mapa carga en línea y guarda las zonas que ves.", liveView: "Vista en vivo de la calle", viewStreets: "Calles", viewSat: "Satélite", streetView: "Street View", noLocYet: "Ubicación aún sin confirmar. Usa Colocar pin abajo.", layer_streets: "Mapa: OpenStreetMap estándar", layer_sat: "Mapa: imagen satelital",
     allRegions: "Todas las regiones", reg_stkn: "Stockton Norte", reg_stkc: "Stockton Centro", reg_stks: "Stockton Sur", reg_north: "Lodi y Condado Norte", reg_south: "Manteca y Condado Sur", reg_west: "Tracy y Oeste",
     regStores: "Tiendas", regPending: "Pendientes", regCheck: "Por revisar", regCases: "Cajas 2026", routeRegion: "Armar ruta de esta región", regionHint: "Las regiones siguen la ubicación de las tiendas. Stockton se divide en March Ln y Charter Way.",
     confirmed: "Confirmada", nextCheck: "siguiente revisión {d}", followDue: "Revisión de 15 días pendiente",
@@ -122,7 +122,7 @@ window.I18N = {
     cycleRule: "Las tiendas atendidas se ponen verdes y regresan como revisión después de {d} días. Un gran estado $$$ es {q}+ cajas cada 13 semanas.",
     weeklyPace: "ritmo semanal vs antes en el año", gapShort: "le faltan {n} cajas / 13 sem",
     syncHow: "La configuración gratis toma unos 5 minutos: revisa README.md del proyecto para los pasos y el SQL.",
-    signInHint: "La sincronización está conectada. Entra con tu correo de trabajo para ver y compartir cambios en vivo.",
+    signInHint: "La sincronización está conectada. Entra con el correo y la contraseña que te dio tu gerente para ver y compartir cambios en vivo.",
     cycleHint: "Después de una visita la tienda muestra una palomita verde. Después de {d} días se vuelve tarea de revisión (ícono de ojo) para que nada se enfríe.",
     qPending: "{n} aún ubicándose", viewPlace: "Ver lugar", mapPin: "Pin del mapa",
     confirmHint: "Pedido, sin pedido y seguimiento marcan la tienda como atendida (palomita verde) por {d} días. Cerrada registra el intento y la deja pendiente.",

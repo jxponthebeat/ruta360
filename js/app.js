@@ -996,7 +996,7 @@ function renderTeam() {
   if (!c) {
     syncHtml += `<p class="hint">${t('syncLocal')}</p><form id="syncForm"><label class="fld">${t('syncUrl')}<input type="text" id="sUrl" placeholder="https://xxxx.supabase.co" autocomplete="off" inputmode="url"></label><label class="fld">${t('syncKey')}<input type="text" id="sKey" placeholder="eyJ…" autocomplete="off"></label><button class="btn primary" type="submit">${t('connect')}</button></form><p class="hint">${t('syncHow')}</p>`;
   } else if (!sbUser) {
-    syncHtml += `<p class="hint">${t('signInHint')}</p><form id="otpForm"><label class="fld">${t('email')}<input type="email" id="oEmail" autocomplete="email" required></label><div id="codeWrap" hidden><label class="fld">${t('code')}<input type="text" id="oCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label></div><div class="btn-row"><button class="btn primary" type="submit" id="otpBtn">${t('sendCode')}</button>${ls.get('sync', null) ? `<button class="btn ghost" type="button" id="sDisc">${t('disconnect')}</button>` : ''}</div></form>`;
+    syncHtml += `<p class="hint">${t('signInHint')}</p><form id="pwForm"><label class="fld">${t('email')}<input type="email" id="pEmail" autocomplete="username" required></label><label class="fld">${t('password')}<input type="password" id="pPass" autocomplete="current-password" required minlength="6"></label><div class="btn-row"><button class="btn primary" type="submit" id="pwBtn">${t('signIn')}</button>${ls.get('sync', null) ? `<button class="btn ghost" type="button" id="sDisc">${t('disconnect')}</button>` : ''}</div></form>`;
   } else {
     syncHtml += `<p class="hint">${t('syncLive')}</p><p>${t('signedInAs', { e: esc(sbUser.email || '') })}</p><div class="btn-row"><button class="btn" type="button" id="sOut">${t('signOut')}</button>${ls.get('sync', null) ? `<button class="btn ghost" type="button" id="sDisc">${t('disconnect')}</button>` : ''}</div>`;
   }
@@ -1240,12 +1240,11 @@ function bind() {
     const f = e.target; e.preventDefault();
     if (f.id === 'profileForm') { state.user.name = $('#pName').value.trim(); ls.set('user', state.user); if (sb && sbUser) sb.auth.updateUser({ data: { name: state.user.name } }); renderSyncPill(); toast(t('saved')); }
     if (f.id === 'syncForm') { const url = $('#sUrl').value.trim(), key = $('#sKey').value.trim(); if (!/^https:\/\//.test(url) || key.length < 20) return; ls.set('sync', { url, key }); await initSupabase(); renderTeam(); }
-    if (f.id === 'otpForm') {
-      const email = $('#oEmail').value.trim(), code = $('#oCode')?.value.trim();
-      if (!$('#codeWrap').hidden && code) { const { error } = await sb.auth.verifyOtp({ email, token: code, type: 'email' }); if (error) toast(error.message); return; }
-      const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.href.split('#')[0] } });
-      if (error) { toast(error.message); return; }
-      $('#codeWrap').hidden = false; $('#otpBtn').textContent = t('verify'); toast(t('codeSent'));
+    if (f.id === 'pwForm') {
+      const btn = $('#pwBtn'); btn.disabled = true;
+      const { error } = await sb.auth.signInWithPassword({ email: $('#pEmail').value.trim(), password: $('#pPass').value });
+      btn.disabled = false;
+      if (error) toast(/invalid/i.test(error.message) ? t('badLogin') : error.message);
     }
     if (f.id === 'addForm') {
       const id = 'new-' + uid().slice(0, 8), c = $('#aCity').value.trim();

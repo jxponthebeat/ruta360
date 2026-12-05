@@ -1,7 +1,7 @@
 /* Ruta360 service worker: the app and the San Joaquin County map work offline. */
-const SHELL = 'ruta360-shell-v4', TILES = 'ruta360-tiles-v2', MAPC = 'ruta360-map-v1';
+const SHELL = 'ruta360-shell-v5', TILES = 'ruta360-tiles-v2', MAPC = 'ruta360-map-v1';
 const MAPF = 'map/sanjoaquin.pmtiles';
-const FILES = ['./', 'index.html', 'css/app.css?v=4', 'js/app.js?v=4', 'js/i18n.js?v=4', 'data/stores.js?v=4', 'config.js?v=4',
+const FILES = ['./', 'index.html', 'css/app.css?v=5', 'js/app.js?v=5', 'js/i18n.js?v=5', 'data/stores.js?v=5', 'config.js?v=5',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet-heat.js', 'vendor/protomaps-leaflet.js', 'vendor/supabase.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'manifest.webmanifest'];
 const mapUrl = () => new URL(MAPF, self.registration.scope).href;
