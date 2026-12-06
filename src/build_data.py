@@ -85,6 +85,18 @@ print(Counter(o["pr"] for o in out))
 print(Counter(o["t"] for o in out))
 print("flags", Counter(f for o in out for f in o["f"]))
 print("issues", Counter(f for o in out for f in o["i"]))
+# addresses confirmed by the team (Dec 2026); win over the PDF text
+ADDRESS_FIX = {
+    "1119755018": "21050 N 99 Frontage Rd",
+    "6f19fb7474": "24323 CA-99",
+    "2e99951874": "215 N Ham Ln",
+    "26d6595427": "2300 W Alpine Ave",
+    "268f5f3cb1": "1001 H St",
+    "749eda290a": "4501 Ingram Creek Rd"
+}
+for o in out:
+    if o["id"] in ADDRESS_FIX:
+        o["a"] = o["g"] = ADDRESS_FIX[o["id"]]
 changed = [(o["a"], o["g"]) for o in out if o["a"] != o["g"]]
 print(len(changed), changed[:40])
 

@@ -176,6 +176,9 @@ const VIEW = () => state.county ? STORES.filter(s => s.k === state.county) : STO
 const viewRegions = () => state.county ? REGIONS.filter(r => r.co === state.county) : REGIONS;
 const regName = k => t('reg_' + k);
 function priceOf(p) { const v = parseFloat(state.settings.prices?.[p]); return isNaN(v) ? null : v; }
+/* price actually charged on a logged sale: the driver's custom price for that visit, else the price sheet */
+function linePrice(m, p) { const c = m && m.px ? parseFloat(m.px[p]) : NaN; return isNaN(c) ? priceOf(p) : c; }
+const isCustomPx = (m, p) => !!(m && m.px && m.px[p] != null && !isNaN(parseFloat(m.px[p])));
 function revenueOf(s) { let r = 0, any = false; for (const [p, , y] of s.p) { const pr = priceOf(p); if (pr != null) { r += pr * y; any = true; } } return any ? r : null; }
 function rankSpenders() {
   const priced = PRODUCTS.some(([p]) => priceOf(p) != null);
@@ -1265,7 +1268,7 @@ function renderAdmin() {
   let cases = 0, amt = 0, priced = true, expC = 0, expI = 0, loss = 0, lossPriced = true;
   const byKind = {};
   V.forEach(v => { const k = kindOf(v), m = actOf(v); byKind[k] = (byKind[k] || 0) + 1;
-    if (m?.items) for (const [p, n] of Object.entries(m.items)) { cases += n; const pr = priceOf(p); if (pr == null) priced = false; else amt += n * pr; }
+    if (m?.items) for (const [p, n] of Object.entries(m.items)) { cases += n; const pr = linePrice(m, p); if (pr == null) priced = false; else amt += n * pr; }
     if (m?.expired) { const ev = expValue(m); if (m.expUnit === 'item') expI += ev.units; else expC += ev.units; loss += ev.val; if (!ev.priced) lossPriced = false; } });
   const pl = placements().filter(x => inPeriod(x.v)), uq = unsureOpen();
   const K = (v, l, cls = '', sub = '') => `<div class="${cls}"><b class="num">${v}</b><span>${l}</span>${sub ? `<small>${sub}</small>` : ''}</div>`;
@@ -1515,7 +1518,7 @@ function lbMatch(p) { const c = lbState.cat; return c === 'all' || (c.startsWith
 function renderBoard(V) {
   const el = $('#boardCard'); if (!el) return;
   const L = salesLines(V).filter(x => lbMatch(x.p) && !isHiddenRep(x.v)), priced = L.length && L.every(x => x.amt != null), anyPrice = L.some(x => x.amt != null);
-  const val = x => anyPrice ? (x.amt || 0) : x.n, fmtV = n => anyPrice ? fmtMoney2(n).replace(/\.\d\d$/, '') : fmtC(Math.round(n)) + ' ' + t('casesWord');
+  const val = x => anyPrice ? (x.amt || 0) : x.n, fmtV = n => anyPrice ? fmtMoney2(n) : fmtC(Math.round(n)) + ' ' + t('casesWord');
   const R = {}; L.forEach(x => { const k = x.v.rep_id || x.v.rep_name, r = R[k] || (R[k] = { n: x.v.rep_name, id: x.v.rep_id, v: 0, c: 0, o: new Set(), st: new Set(), prods: {} }); r.v += val(x); r.c += x.n; r.o.add(x.v.id); r.st.add(x.s.id); r.prods[x.p] = (r.prods[x.p] || 0) + x.n; });
   const reps = Object.values(R).sort((a, b) => b.v - a.v), tot = reps.reduce((a, r) => a + r.v, 0), max = Math.max(1, ...reps.map(r => r.v));
   const famOpts = FAMILIES.map(([f]) => [`fam:${f}`, t('fam_' + f)]);
@@ -1724,7 +1727,7 @@ const slState = { by: 'store', q: '' };
 function salesLines(V) {   // one line per product per sale
   const out = [];
   V.forEach(v => { const m = actOf(v); if (!m || !m.items || kindOf(v) !== 'sale') return;
-    for (const [p, n] of Object.entries(m.items)) if (n > 0) { const pr = priceOf(p); out.push({ v, s: BYID[v.store_id], p, n, pr, amt: pr == null ? null : n * pr }); } });
+    for (const [p, n] of Object.entries(m.items)) if (n > 0) { const pr = linePrice(m, p); out.push({ v, s: BYID[v.store_id], p, n, pr, cu: isCustomPx(m, p), amt: pr == null ? null : n * pr }); } });
   return out;
 }
 function renderSales(V) {
@@ -1732,8 +1735,8 @@ function renderSales(V) {
   const L = salesLines(V), q = slState.q.toLowerCase();
   const keyOf = { store: x => x.s.id, product: x => x.p, rep: x => x.v.rep_id || x.v.rep_name, day: x => new Date(x.v.created_at).toLocaleDateString('en-CA') }[slState.by];
   const G = {};
-  L.forEach(x => { const k = keyOf(x), g = G[k] || (G[k] = { k, x, cases: 0, amt: 0, priced: true, orders: new Set(), prods: {}, last: x.v.created_at });
-    g.cases += x.n; if (x.amt == null) g.priced = false; else g.amt += x.amt; g.orders.add(x.v.id); g.prods[x.p] = (g.prods[x.p] || 0) + x.n; if (x.v.created_at > g.last) g.last = x.v.created_at; });
+  L.forEach(x => { const k = keyOf(x), g = G[k] || (G[k] = { k, x, cases: 0, amt: 0, priced: true, orders: new Set(), prods: {}, pamt: {}, cu: 0, last: x.v.created_at });
+    g.cases += x.n; if (x.amt == null) g.priced = false; else g.amt += x.amt; g.orders.add(x.v.id); g.prods[x.p] = (g.prods[x.p] || 0) + x.n; if (x.amt != null) g.pamt[x.p] = (g.pamt[x.p] || 0) + x.amt; if (x.cu) g.cu++; if (x.v.created_at > g.last) g.last = x.v.created_at; });
   let rows = Object.values(G);
   const label = g => slState.by === 'store' ? `<b>${esc(g.x.s.n)}</b><small>${esc(g.x.s.c)} · ${esc((COUNTIES.find(c => c.k === g.x.s.k) || {}).n || '')}${chainOf(g.x.s).name ? ' · ' + esc(chainOf(g.x.s).name) : ''}</small>`
     : slState.by === 'product' ? `<b>${esc(skuName(g.k))}</b><small>${esc(skuPack(g.k))}${priceOf(g.k) != null ? ' · ' + fmtMoney2(priceOf(g.k)) + ' / ' + t('caseWord') : ''}</small>`
@@ -1749,13 +1752,13 @@ function renderSales(V) {
     <p class="hint" style="margin-top:-4px">${t('slLede')}</p>
     <div class="sl-kpis"><div><b class="num">${totA ? fmtMoney2(totA) + (allP ? '' : '+') : '—'}</b><span>${t('slTotal')}${!allP && L.length ? ' · ' + t('admNoPrice') : ''}</span></div><div><b class="num">${fmtC(totC)}</b><span>${t('wkCases')}</span></div><div><b class="num">${orders}</b><span>${t('slOrders')}</span></div><div><b class="num">${stores}</b><span>${t('slStores')}</span></div><div><b class="num">${orders ? (totA ? fmtMoney2(totA / orders) : fmtN(totC / orders, 1) + ' ' + t('casesWord')) : '—'}</b><span>${t('slAvg')}</span></div></div>
     <div class="sl-tools"><div class="mini-seg sl-seg">${tabs.map(([k, l]) => `<button type="button" data-slby="${k}" class="${slState.by === k ? 'on' : ''}">${esc(l)}</button>`).join('')}</div><input type="search" id="slSearch" placeholder="${t('slSearch')}" value="${esc(slState.q)}" autocomplete="off"></div>
-    ${rows.length ? `<div class="sl-list">${rows.map(g => { const w = (slState.by === 'product' || !totA ? g.cases : g.amt) / max * 100; return `<details class="sl-row"><summary${slState.by === 'store' ? ` data-x="${g.k}"` : ''}><span class="sl-l">${label(g)}<i class="sl-bar"><i style="width:${w}%"></i></i></span><span class="sl-r"><b>${g.amt ? fmtMoney2(g.amt) + (g.priced ? '' : '+') : '—'}</b><small>${fmtC(g.cases)} ${t('casesWord')} · ${g.orders.size} ${t('slOrdersShort')}</small></span></summary>
-      <div class="sl-det">${slState.by === 'product' ? '' : `<div class="pick-chips">${Object.entries(g.prods).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<span class="chip sm"><b>${fmtC(n)}</b>&nbsp;${esc(skuName(p))}${priceOf(p) != null ? ' · ' + fmtMoney2(n * priceOf(p)) : ''}</span>`).join('')}</div>`}
-        ${L.filter(x => keyOf(x) === g.k).slice(0, 30).map(x => `<div class="adm-line" data-open="${x.s.id}"><span><b>${slState.by === 'store' ? esc(skuName(x.p)) : esc(x.s.n)}</b><small>${slState.by === 'store' ? '' : esc(skuName(x.p)) + ' · '}${fmtC(x.n)} ${t('casesWord')}${x.amt != null ? ' · ' + fmtMoney2(x.amt) : ''}</small></span><span class="muted">${nameHtml(x.v.rep_name, false, x.v.rep_id)}<small>${new Date(x.v.created_at).toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric' })}</small></span></div>`).join('')}</div></details>`; }).join('')}</div>`
+    ${rows.length ? `<div class="sl-list">${rows.map(g => { const w = (slState.by === 'product' || !totA ? g.cases : g.amt) / max * 100; return `<details class="sl-row"><summary${slState.by === 'store' ? ` data-x="${g.k}"` : ''}><span class="sl-l">${label(g)}<i class="sl-bar"><i style="width:${w}%"></i></i></span><span class="sl-r"><b>${g.amt ? fmtMoney2(g.amt) + (g.priced ? '' : '+') : '—'}</b><small>${fmtC(g.cases)} ${t('casesWord')} · ${g.orders.size} ${t('slOrdersShort')}${g.cu ? ` · <span class="px-tag">${g.cu} ${t('pxCustomShort')}</span>` : ''}</small></span></summary>
+      <div class="sl-det">${slState.by === 'product' ? '' : `<div class="pick-chips">${Object.entries(g.prods).sort((a, b) => b[1] - a[1]).map(([p, n]) => `<span class="chip sm"><b>${fmtC(n)}</b>&nbsp;${esc(skuName(p))}${g.pamt[p] != null ? ' · ' + fmtMoney2(g.pamt[p]) : ''}</span>`).join('')}</div>`}
+        ${L.filter(x => keyOf(x) === g.k).slice(0, 30).map(x => `<div class="adm-line" data-open="${x.s.id}"><span><b>${slState.by === 'store' ? esc(skuName(x.p)) : esc(x.s.n)}</b><small>${slState.by === 'store' ? '' : esc(skuName(x.p)) + ' · '}${fmtC(x.n)} ${t('casesWord')}${x.amt != null ? ' · ' + fmtMoney2(x.amt) : ''}${x.cu ? ` <span class="px-tag">${t('pxCustom')} ${fmtMoney2(x.pr)}</span>` : ''}</small></span><span class="muted">${nameHtml(x.v.rep_name, false, x.v.rep_id)}<small>${new Date(x.v.created_at).toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric' })}</small></span></div>`).join('')}</div></details>`; }).join('')}</div>`
       : `<div class="empty-st">${L.length ? t('ctNoMatch') : t('slEmpty')}</div>`}`;
   $('#slCsv').onclick = () => {
-    const head = ['Date', 'Team member', 'Store', 'Chain', 'Address', 'City', 'County', 'Product', 'Pack', 'Cases', 'Price per case', 'Amount'];
-    const rws = L.map(x => [new Date(x.v.created_at).toLocaleDateString('en-CA'), x.v.rep_name || '', x.s.n, chainOf(x.s).name || '', x.s.a, x.s.c, (COUNTIES.find(c => c.k === x.s.k) || {}).n || '', skuName(x.p), skuPack(x.p), x.n, x.pr == null ? '' : x.pr.toFixed(2), x.amt == null ? '' : x.amt.toFixed(2)]);
+    const head = ['Date', 'Team member', 'Store', 'Chain', 'Address', 'City', 'County', 'Product', 'Pack', 'Cases', 'Price per case', 'Amount', 'Custom price', 'Price sheet'];
+    const rws = L.map(x => [new Date(x.v.created_at).toLocaleDateString('en-CA'), x.v.rep_name || '', x.s.n, chainOf(x.s).name || '', x.s.a, x.s.c, (COUNTIES.find(c => c.k === x.s.k) || {}).n || '', skuName(x.p), skuPack(x.p), x.n, x.pr == null ? '' : x.pr.toFixed(2), x.amt == null ? '' : x.amt.toFixed(2), x.cu ? 'Yes' : '', priceOf(x.p) == null ? '' : priceOf(x.p).toFixed(2)]);
     const cell = x => { const v = String(x ?? ''); return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     downloadFile(`El Cejas sales ${todayStr()}.csv`, '﻿' + [head, ...rws].map(r => r.map(cell).join(',')).join('\r\n'), 'text/csv');
   };
@@ -2185,7 +2188,13 @@ const histLabel = () => histFrom ? t('histSince', { d: new Date(histFrom).toLoca
    Offline or upload error: kept on the phone and retried automatically. */
 const PHOTO_BUCKET = 'ruta-photos';
 let photoQ = ls.get('photoQ', []);
-const savePhotoQ = () => { try { localStorage.setItem(LS + 'photoQ', JSON.stringify(photoQ)); } catch { photoQ = photoQ.slice(-12); ls.set('photoQ', photoQ); } };
+/* waiting photos live in localStorage AND IndexedDB, so app updates, a full localStorage or a cleared cache never lose them */
+const savePhotoQ = () => { try { localStorage.setItem(LS + 'photoQ', JSON.stringify(photoQ)); } catch { try { localStorage.removeItem(LS + 'photoQ'); } catch {} } idb.set('photoQ', photoQ.slice()); };
+(async () => {   // bring back anything only IndexedDB still has (e.g. localStorage was full or cleared)
+  const saved = await idb.get('photoQ'); if (!Array.isArray(saved) || !saved.length) { if (photoQ.length) idb.set('photoQ', photoQ.slice()); return; }
+  const have = new Set(photoQ.map(x => x.path)), add = saved.filter(x => x && x.path && x.data && !have.has(x.path));
+  if (add.length) { photoQ = photoQ.concat(add); savePhotoQ(); renderPhotoPush(); setTimeout(flushPhotos, 2000); }
+})();
 function shrinkImage(file, max = 960, q = 0.62) {
   return new Promise((res, rej) => {
     const url = URL.createObjectURL(file), img = new Image();
@@ -2206,26 +2215,72 @@ function photoUrl(path) {
   const c = syncCfg(); return c ? `${c.url.replace(/\/$/, '')}/storage/v1/object/public/${PHOTO_BUCKET}/${path}` : '';
 }
 async function uploadPhoto(item) {
-  if (!sb || !sbUser || !navigator.onLine) return false;
+  if (!sb || !sbUser || !navigator.onLine) return { ok: false, err: !navigator.onLine ? 'offline' : 'signin' };
   try {
-    const r = await sb.storage.from(PHOTO_BUCKET).upload(item.path, dataUrlBlob(item.data), { contentType: 'image/jpeg', upsert: true, cacheControl: '31536000' });
-    if (r.error) { console.warn('photo upload', r.error.message); return false; }
-    return true;
-  } catch (e) { console.warn('photo upload', e); return false; }
+    // upsert:false needs only the "insert" permission (upsert also needs select + update, which blocked uploads)
+    const r = await sb.storage.from(PHOTO_BUCKET).upload(item.path, dataUrlBlob(item.data), { contentType: 'image/jpeg', upsert: false, cacheControl: '31536000' });
+    if (!r.error) return { ok: true };
+    const msg = String(r.error.message || r.error.error || ''), code = String(r.error.statusCode || r.error.status || '');
+    if (/exist|duplicate/i.test(msg) || code === '409') return { ok: true };   // already uploaded earlier
+    console.warn('photo upload', msg, code);
+    return { ok: false, err: /bucket not found/i.test(msg) ? 'bucket' : /row-level|policy|unauthori|403|401/i.test(msg + code) ? 'perm' : /size|large|413/i.test(msg + code) ? 'size' : 'net', msg };
+  } catch (e) { console.warn('photo upload', e); return { ok: false, err: 'net', msg: String(e && e.message || e) }; }
 }
-async function flushPhotos() {
-  if (!photoQ.length || !sb || !sbUser || !navigator.onLine) return;
-  const rest = [];
-  for (const it of photoQ) if (!(await uploadPhoto(it))) rest.push(it);
-  const changed = rest.length !== photoQ.length; photoQ = rest; savePhotoQ();
-  if (changed && state.tab === 'admin') renderAdmin();
+let photoBusy = null;
+async function flushPhotos(manual) {
+  if (photoBusy) return photoBusy;
+  if (!photoQ.length) { renderPhotoPush(); return { sent: 0, left: 0 }; }
+  if (!sb || !sbUser) { renderPhotoPush(); return { sent: 0, left: photoQ.length, err: 'signin' }; }
+  if (!navigator.onLine) { renderPhotoPush(); return { sent: 0, left: photoQ.length, err: 'offline' }; }
+  photoBusy = (async () => {
+    const rest = [], sentItems = []; let err = '', msg = '';
+    for (const it of photoQ.slice()) { const r = await uploadPhoto(it); if (r.ok) sentItems.push(it); else { rest.push(it); err = err || r.err; msg = msg || r.msg || ''; } }
+    photoQ = photoQ.filter(x => !sentItems.includes(x));   // keeps failed ones and any taken while sending
+    savePhotoQ();
+    if (sentItems.length) { bump(); if (state.tab === 'admin') renderAdmin(); if (state.sel) openStore(state.sel); }
+    return { sent: sentItems.length, left: photoQ.length, err, msg, items: sentItems };
+  })();
+  try { return await photoBusy; } finally { photoBusy = null; renderPhotoPush(); }
+}
+/* "Send photos now": anyone (driver, worker, boss) can push their waiting shelf photos right away, and the bosses get a chat alert */
+async function pushPhotosNow(btn) {
+  if (btn) { btn.disabled = true; btn.classList.add('busy'); }
+  const before = photoQ.length;
+  const r = await flushPhotos(true);
+  if (btn) { btn.disabled = false; btn.classList.remove('busy'); }
+  if (r.sent) {
+    const stores = [...new Set((r.items || []).map(it => { const v = state.visits.find(x => x.id === it.vid); return v && BYID[v.store_id] ? BYID[v.store_id].n : ''; }).filter(Boolean))];
+    toast(r.left ? t('phSentSome', { n: r.sent, m: r.left }) : t('phSentAll', { n: r.sent }));
+    try { await postChat(t('phChat', { n: r.sent, s: stores.slice(0, 3).join(', ') || '—' }), { photos: (r.items || []).map(it => it.path).slice(0, 8) }); } catch {}
+    SFX.play('chat');
+  } else if (!before) toast(t('phNothing'));
+  else toast(t('phErr_' + (r.err || 'net')) + (r.msg && canAdmin() ? ' (' + r.msg.slice(0, 80) + ')' : ''));
+  return r;
+}
+function renderPhotoPush() {
+  let el = document.getElementById('phPush');
+  const n = photoQ.length;
+  if (!n) { if (el) el.hidden = true; return; }
+  if (!el) { el = document.createElement('div'); el.id = 'phPush'; el.className = 'ph-push'; document.body.appendChild(el);
+    el.addEventListener('click', e => { const b = e.target.closest('[data-phpush]'); if (b) pushPhotosNow(b); }); }
+  el.hidden = false;
+  el.innerHTML = `${ICON.cam}<span><b>${t('phWaiting', { n })}</b><small>${navigator.onLine ? t('phWaitSub') : t('phErr_offline')}</small></span><button type="button" class="btn sm ok" data-phpush>${photoBusy ? t('phSending') : t('phSendShort')}</button>`;
 }
 window.addEventListener('online', () => setTimeout(flushPhotos, 1500));
+window.addEventListener('offline', renderPhotoPush);
+document.addEventListener('click', e => {   // shelf photos posted in team chat: tap to view full size
+  const b = e.target.closest('[data-chatph]'); if (!b || b.classList.contains('ph-err')) return;
+  const box = document.createElement('div'); box.className = 'ph-view'; box.setAttribute('role', 'dialog');
+  box.innerHTML = `<div class="phv-top"><div><b>${t('phTitle')}</b></div><button type="button" class="phv-x" aria-label="${t('cancel')}">${ICON.x}</button></div><img src="${esc(b.dataset.chatph)}" alt="">`;
+  box.onclick = ev => { if (ev.target.closest('.phv-x') || ev.target === box) box.remove(); };
+  document.body.appendChild(box);
+});
 setInterval(flushPhotos, 60000);
+setTimeout(renderPhotoPush, 1200);
 const photosOf = v => { const p = actOf(v)?.photos; return p && ((p.before || []).length || (p.after || []).length) ? p : null; };
 function photoStrip(v, big) {
   const p = photosOf(v); if (!p) return '';
-  const one = (side, arr) => arr.map((path, i) => `<button type="button" class="ph-th" data-photo="${esc(v.id)}" data-side="${side}" data-i="${i}"><img src="${esc(photoUrl(path))}" alt="${t('ph_' + side)}" loading="lazy" onerror="this.parentElement.classList.add('ph-err')"><span>${t('ph_' + side)}</span></button>`).join('');
+  const one = (side, arr) => arr.map((path, i) => `<button type="button" class="ph-th" data-photo="${esc(v.id)}" data-side="${side}" data-i="${i}"><img src="${esc(photoUrl(path))}" alt="${t('ph_' + side)}" loading="lazy" onerror="this.parentElement.classList.add('ph-err')"><span>${t('ph_' + side)}</span><em class="ph-miss">${t('phNotUp')}</em></button>`).join('');
   return `<div class="ph-strip${big ? ' big' : ''}">${one('before', p.before || [])}${one('after', p.after || [])}</div>`;
 }
 function photoViewer(vid, side, i) {
@@ -2246,8 +2301,17 @@ function renderPhotos(V) {
   const rows = V.filter(v => photosOf(v)).slice(0, 40);
   el.innerHTML = `<div class="card-h"><h2>${ICON.cam}<span>${t('phTitle')}</span></h2><span class="badge">${rows.length}</span></div>
     <p class="hint" style="margin-top:-4px">${t('phLede')}</p>
-    ${rows.length ? `<div class="ph-grid">${rows.map(v => { const s = BYID[v.store_id]; return `<div class="ph-card"><div class="ph-card-h" data-open="${s.id}"><b>${esc(s.n)}</b><span class="muted">${esc(s.c)} · ${nameHtml(v.rep_name, false, v.rep_id)} · ${ago(v.created_at)}</span></div>${photoStrip(v, true)}</div>`; }).join('')}</div>` : `<div class="empty-st">${t('phEmpty')}</div>`}
+    <div class="btn-row ph-tools"><button type="button" class="btn sm ok" data-phpush>${ICON.cam}${photoQ.length ? t('phSendNowN', { n: photoQ.length }) : t('phSendNow')}</button><button type="button" class="btn sm" id="phReload">${ICON.undo}${t('phReload')}</button></div>
+    ${rows.length ? `<div class="ph-grid">${rows.map(v => { const s = BYID[v.store_id]; return `<div class="ph-card"><div class="ph-card-h" data-open="${s.id}"><b>${esc(s.n)}</b><span class="muted">${esc(s.c)} · ${nameHtml(v.rep_name, false, v.rep_id)} · ${ago(v.created_at)}</span></div>${photoStrip(v, true)}<button type="button" class="link ph-ask" data-phask="${esc(v.id)}" hidden>${t('phAsk', { d: esc(v.rep_name || '—') })}</button></div>`; }).join('')}</div>` : `<div class="empty-st">${t('phEmpty')}</div>`}
     ${photoQ.length ? `<p class="hint">${t('phPending', { n: photoQ.length })}</p>` : ''}`;
+  // show "ask driver" only under photos that never reached the cloud
+  const mark = () => el.querySelectorAll('.ph-card').forEach(c => { const a = c.querySelector('.ph-ask'); if (a) a.hidden = !c.querySelector('.ph-err'); });
+  el.querySelectorAll('.ph-card img').forEach(img => img.addEventListener('error', mark)); setTimeout(mark, 2500);
+  el.onclick = async e => {
+    if (e.target.closest('[data-phpush]')) { pushPhotosNow(e.target.closest('[data-phpush]')); return; }
+    if (e.target.closest('#phReload')) { el.querySelectorAll('.ph-card img').forEach(img => { const u = img.getAttribute('src'); if (/^https?:/.test(u)) { img.parentElement.classList.remove('ph-err'); img.src = u.split('?')[0] + '?r=' + Date.now(); } }); setTimeout(mark, 2500); toast(t('phReloaded')); return; }
+    const a = e.target.closest('[data-phask]'); if (a) { const v = state.visits.find(x => x.id === a.dataset.phask); if (!v) return; await postChat(t('phAskChat', { d: v.rep_name || '—', s: BYID[v.store_id]?.n || '' })); a.disabled = true; a.textContent = t('phAsked'); toast(t('phAsked')); }
+  };
 }
 
 /* ---------- GPS-verified check-ins: the phone's location is checked when a visit is saved.
@@ -2476,7 +2540,7 @@ function analyzeMonth(m) {
     const o = orderOf(v);
     if (!o || !Object.keys(o.items).length) { noLines.push(v); continue; }
     for (const [sku, n] of Object.entries(o.items)) {
-      const pr = priceOf(sku); if (pr == null) missingPrice.add(sku);
+      const pr = linePrice(o, sku); if (pr == null) missingPrice.add(sku);
       const amt = (pr || 0) * n;
       lines.push({ v, st, sku, n, pr, amt });
       (byCust[st.id] ||= { st, cases: 0, amt: 0, orders: new Set() }); byCust[st.id].cases += n; byCust[st.id].amt += amt; byCust[st.id].orders.add(v.id);
@@ -2624,7 +2688,7 @@ async function qbExcelReport(A) {
     Object.values(A.byCust).sort((a, b) => b.amt - a.amt || b.cases - a.cases).map(o => [A.names[o.st.id], o.st.c, cnty(o.st), chainOf(o.st).name || t('independent'), o.orders.size, o.cases, o.amt]), { totals: true, tab: 'FF0A84FF' });
   // 5. Sales by product
   sheet(t('xlShProd'), t('xlShProd') + ' · ' + month, [{ h: t('xlItem'), w: 28 }, { h: t('xlPack'), w: 14 }, { h: t('xlCases'), w: 10, num: 1, sum: 1, fmt: CASES }, { h: t('xlPrice'), w: 12, num: 1, fmt: MONEY }, { h: t('xlAmount'), w: 14, num: 1, sum: 1, fmt: MONEY }, { h: t('xlShare'), w: 11, num: 1, fmt: '0.0%' }],
-    Object.entries(A.bySku).sort((a, b) => b[1].cases - a[1].cases).map(([k, o]) => [qbItemName(k), skuPack(k), o.cases, priceOf(k) ?? 0, o.amt, A.total ? o.amt / A.total : (A.cases ? o.cases / A.cases : 0)]), { totals: true, tab: 'FFFFB800' });
+    Object.entries(A.bySku).sort((a, b) => b[1].cases - a[1].cases).map(([k, o]) => [qbItemName(k), skuPack(k), o.cases, o.cases && o.amt ? o.amt / o.cases : (priceOf(k) ?? 0), o.amt, A.total ? o.amt / A.total : (A.cases ? o.cases / A.cases : 0)]), { totals: true, tab: 'FFFFB800' });
   // 6. Sales by rep
   const visBy = {}; A.vis.forEach(v => { (visBy[v.rep_name || '—'] ||= { visits: 0, stores: new Set() }); visBy[v.rep_name || '—'].visits++; visBy[v.rep_name || '—'].stores.add(v.store_id); });
   const reps = [...new Set([...Object.keys(visBy), ...Object.keys(A.byRep)])];
@@ -2691,7 +2755,7 @@ function renderChat() {
   list.innerHTML = msgs.length ? msgs.map(m => {
     const mine = m.rep_id === state.user.id, d = new Date(m.at), day = d.toDateString();
     const sep = day !== lastDay ? `<div class="chat-day">${esc(d.toLocaleDateString(state.lang === 'es' ? 'es-US' : 'en-US', { weekday: 'short', month: 'short', day: 'numeric' }))}</div>` : ''; lastDay = day;
-    return `${sep}<div class="msg${mine ? ' mine' : ''}${m.fb ? ' msg-fb' : ''}${roleOf(m.rep, m.rep_id) ? ' role-' + roleOf(m.rep, m.rep_id) + '-msg' : ''}"><span class="av${avClass(m.rep, m.rep_id)}">${esc((m.rep || '?').slice(0, 2).toUpperCase())}</span><div class="bubble"><div class="mh"><b>${nameHtml(m.rep, true, m.rep_id)}</b><span>${esc(d.toLocaleTimeString(state.lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' }))}</span>${mine ? `<button type="button" class="msg-x" data-delmsg="${esc(m.id)}" aria-label="${t('delete')}">${ICON.x}</button>` : ''}</div>${m.fb ? `<div class="mb-fb" data-open="${esc(m.fbStore || '')}"><span class="stars-sm ${m.fbStars <= 3 ? 'low' : 'high'}">${'★'.repeat(m.fbStars || 0)}<i>${'★'.repeat(5 - (m.fbStars || 0))}</i></span><span>${ICON.check}${t('fbStep_' + m.fbStep)}</span></div>` : ''}<div class="mb">${esc(m.body)}</div>${m.fb && m.fbText ? `<div class="mb-q">“${esc(m.fbText)}”</div>` : ''}${m.fb && m.fbFor === state.user.id ? `<div class="mb-you">${t('fbYours')}</div>` : ''}</div></div>`;
+    return `${sep}<div class="msg${mine ? ' mine' : ''}${m.fb ? ' msg-fb' : ''}${roleOf(m.rep, m.rep_id) ? ' role-' + roleOf(m.rep, m.rep_id) + '-msg' : ''}"><span class="av${avClass(m.rep, m.rep_id)}">${esc((m.rep || '?').slice(0, 2).toUpperCase())}</span><div class="bubble"><div class="mh"><b>${nameHtml(m.rep, true, m.rep_id)}</b><span>${esc(d.toLocaleTimeString(state.lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit' }))}</span>${mine ? `<button type="button" class="msg-x" data-delmsg="${esc(m.id)}" aria-label="${t('delete')}">${ICON.x}</button>` : ''}</div>${m.fb ? `<div class="mb-fb" data-open="${esc(m.fbStore || '')}"><span class="stars-sm ${m.fbStars <= 3 ? 'low' : 'high'}">${'★'.repeat(m.fbStars || 0)}<i>${'★'.repeat(5 - (m.fbStars || 0))}</i></span><span>${ICON.check}${t('fbStep_' + m.fbStep)}</span></div>` : ''}<div class="mb">${esc(m.body)}</div>${Array.isArray(m.photos) && m.photos.length ? `<div class="chat-ph">${m.photos.slice(0, 8).map(pth => `<button type="button" class="ph-th" data-chatph="${esc(photoUrl(pth))}"><img src="${esc(photoUrl(pth))}" alt="" loading="lazy" onerror="this.parentElement.classList.add('ph-err')"><em class="ph-miss">${t('phNotUp')}</em></button>`).join('')}</div>` : ''}${m.fb && m.fbText ? `<div class="mb-q">“${esc(m.fbText)}”</div>` : ''}${m.fb && m.fbFor === state.user.id ? `<div class="mb-you">${t('fbYours')}</div>` : ''}</div></div>`;
   }).join('') : `<div class="empty-st">${t('chatEmpty')}</div>`;
   $('#chatMeta').textContent = sb && sbUser ? t('chatLive') : t('chatLocal');
   if (atBottom || list.dataset.init !== '1') { list.scrollTop = list.scrollHeight; list.dataset.init = '1'; }
@@ -3076,6 +3140,7 @@ function actDetail(v, html = true) {   // one-line product detail for feeds, CSV
   const E = html ? esc : x => x, out = [];
   if (m.rating) out.push((html ? `<span class="stars-sm ${m.rating <= 3 ? 'low' : 'high'}">${'★'.repeat(m.rating)}<i>${'★'.repeat(5 - m.rating)}</i></span>` : m.rating + '/5 stars') + (m.fb ? ' ' + E('“' + m.fb + '”') : ''));
   if (m.items && Object.keys(m.items).length) out.push(t('wBrought') + ': ' + E(itemsTxt(m.items)));
+  if (m.px && Object.keys(m.px).length) out.push(t('pxCustom') + ': ' + E(Object.entries(m.px).map(([k, v]) => skuName(k) + ' ' + fmtMoney2(+v) + ' / ' + t('caseWord')).join(', ')));
   if (m.swapOut && Object.keys(m.swapOut).length) out.push(t('wOut') + ': ' + E(itemsTxt(m.swapOut)));
   if (m.swapIn && Object.keys(m.swapIn).length) out.push(t('wIn') + ': ' + E(itemsTxt(m.swapIn)));
   if (m.expired && Object.keys(m.expired).length) { const ev = expValue(m); out.push(t('exShort') + ': ' + E(Object.entries(m.expired).map(([k, n]) => n + ' ' + (m.expUnit === 'item' ? t('itemsWord') : t('casesWord')) + ' ' + skuName(k)).join(', ')) + (ev.val ? ' · −' + fmtMoney2(ev.val) : '')); }
@@ -3092,10 +3157,10 @@ function visitModal(id, start) {
   let pick = start || 'sale';
   const usual = [...s.p].filter(p => p[2] > 0).sort((a, b) => b[2] - a[2]).map(p => p[0]);
   const rest = PRODUCTS.map(p => p[0]).filter(p => !usual.includes(p));
-  const row = p => `<div class="sku" data-sku="${esc(p)}"><span class="sku-n">${esc(skuName(p))}<small>${esc(skuPack(p))}${priceOf(p) != null ? ' · ' + fmtMoney2(priceOf(p)) : ''}</small></span><span class="step"><button type="button" class="st-m" aria-label="-">${ICON.minus}</button><input type="number" inputmode="numeric" min="0" step="1" value="" placeholder="0" aria-label="${esc(p)}"><button type="button" class="st-p" aria-label="+">${ICON.plus}</button></span></div>`;
+  const row = (p, px) => `<div class="sku" data-sku="${esc(p)}"><span class="sku-n">${esc(skuName(p))}<small>${esc(skuPack(p))}${priceOf(p) != null ? ' · ' + fmtMoney2(priceOf(p)) : ''}</small></span><span class="step"><button type="button" class="st-m" aria-label="-">${ICON.minus}</button><input type="number" class="qty-in" inputmode="numeric" min="0" step="1" value="" placeholder="0" aria-label="${esc(p)}"><button type="button" class="st-p" aria-label="+">${ICON.plus}</button></span>${px ? `<label class="sku-px"><span>${t('pxLbl')}</span><span class="px-field"><i>$</i><input type="number" class="px-in" inputmode="decimal" min="0" step="0.01" value="${priceOf(p) ?? ''}" placeholder="0.00" aria-label="${esc(t('pxLbl') + ' ' + skuName(p))}"></span><em class="px-st">${priceOf(p) != null ? t('pxSheet', { p: fmtMoney2(priceOf(p)) }) : t('pxNone')}</em><button type="button" class="px-reset" hidden>${t('pxReset')}</button></label>` : ''}</div>`;
   const box = (bid, title, hint) => `<div class="sku-box" id="${bid}"><div class="sku-head"><b>${title}</b><span class="muted tot"></span></div>${hint ? `<p class="hint" style="margin:-4px 0 8px">${hint}</p>` : ''}
-      ${usual.length ? `<div class="sku-group">${t('usualProducts')}</div>${usual.map(row).join('')}` : ''}
-      <details class="sku-more"${usual.length ? '' : ' open'}><summary>${t('moreProducts', { n: rest.length })}</summary>${rest.map(row).join('')}</details></div>`;
+      ${usual.length ? `<div class="sku-group">${t('usualProducts')}</div>${usual.map(p => row(p, bid === 'boxSale')).join('')}` : ''}
+      <details class="sku-more"${usual.length ? '' : ' open'}><summary>${t('moreProducts', { n: rest.length })}</summary>${rest.map(p => row(p, bid === 'boxSale')).join('')}</details></div>`;
   const chipsP = (cls) => `<div class="pick-chips ${cls}">${usual.concat(rest).slice(0, 14).map(p => `<button type="button" class="chip" data-int="${esc(p)}">${esc(skuName(p))}</button>`).join('')}</div>`;
   const m0 = state.meta[id] || {};
   const contactFlds = pre => `<div class="ct-grid"><label class="fld">${t('ctName')}<input type="text" id="${pre}Name" maxlength="80" value="${esc(m0.buyer || '')}"></label><label class="fld">${t('phone')}<input type="tel" id="${pre}Phone" maxlength="30" inputmode="tel" value="${esc(m0.phone || '')}"></label></div>
@@ -3125,16 +3190,20 @@ function visitModal(id, start) {
     <div class="btn-row"><button type="button" class="btn ghost" id="vCancel">${t('cancel')}</button><button type="button" class="btn ok" id="vSave" style="flex:1">${ICON.check}${t('logVisit')}</button></div>`;
   $('#modal').hidden = false;
   const MC = $('#modalCard'); MC.onchange = null;
-  const qtyOf = bid => { const o = {}; $$('#' + bid + ' .sku').forEach(el => { const n = Math.max(0, Math.round(+el.querySelector('input').value || 0)); if (n) o[el.dataset.sku] = n; }); return o; };
+  const qtyOf = bid => { const o = {}; $$('#' + bid + ' .sku').forEach(el => { const n = Math.max(0, Math.round(+el.querySelector('.qty-in').value || 0)); if (n) o[el.dataset.sku] = n; }); return o; };
+  const pxIn = el => { const i = el.querySelector('.px-in'); if (!i) return priceOf(el.dataset.sku); const v = parseFloat(i.value); return isNaN(v) || v < 0 ? priceOf(el.dataset.sku) : Math.round(v * 100) / 100; };
+  const customPx = () => { const o = {}; $$('#boxSale .sku').forEach(el => { const n = Math.max(0, Math.round(+el.querySelector('.qty-in').value || 0)); if (!n) return; const pr = pxIn(el), sh = priceOf(el.dataset.sku); if (pr != null && (sh == null || Math.abs(pr - sh) > 0.004)) o[el.dataset.sku] = pr; }); return o; };
   let expUnit = 'case', stars = 0; const shots = { before: [], after: [] };
   const drawShots = () => ['before', 'after'].forEach(sd => { const box = $(`#phBox .ph-side[data-side="${sd}"]`); box.querySelector('.ph-list').innerHTML = shots[sd].map((d, i) => `<span class="ph-mini"><img src="${d}" alt=""><button type="button" data-phdel="${sd}" data-i="${i}" aria-label="${t('delete')}">${ICON.x}</button></span>`).join(''); box.querySelector('.ph-add').hidden = shots[sd].length >= 2; });
   const upd = () => ['boxSale', 'boxOut2', 'boxOut', 'boxIn', 'boxExp'].forEach(bid => {
     let cases = 0, amt = 0, priced = true;
-    $$('#' + bid + ' .sku').forEach(el => { const n = Math.max(0, Math.round(+el.querySelector('input').value || 0)); cases += n; const pr = priceOf(el.dataset.sku); if (n && pr == null) priced = false; amt += n * (pr || 0); el.classList.toggle('has', n > 0); });
+    $$('#' + bid + ' .sku').forEach(el => { const n = Math.max(0, Math.round(+el.querySelector('.qty-in').value || 0)); cases += n; const pr = bid === 'boxSale' ? pxIn(el) : priceOf(el.dataset.sku); if (n && pr == null) priced = false; amt += n * (pr || 0); el.classList.toggle('has', n > 0);
+      if (bid === 'boxSale') { const sh = priceOf(el.dataset.sku), cu = pr != null && (sh == null || Math.abs(pr - sh) > 0.004), stl = el.querySelector('.px-st'), rb = el.querySelector('.px-reset'); el.classList.toggle('custom', cu); if (stl) stl.textContent = cu ? t('pxCustom') + (sh != null ? ' · ' + t('pxSheet', { p: fmtMoney2(sh) }) : '') + (n ? ' · ' + fmtMoney2(n * pr) : '') : sh != null ? t('pxSheet', { p: fmtMoney2(sh) }) + (n ? ' · ' + fmtMoney2(n * sh) : '') : t('pxNone'); if (rb) rb.hidden = !(cu && sh != null); } });
     if (bid === 'boxExp') { const ev = expValue({ expired: qtyOf('boxExp'), expUnit }); $('#expTot').textContent = cases ? `${fmtC(cases)} ${expUnit === 'case' ? t('casesWord') : t('itemsWord')}${ev.val ? ' · −' + fmtMoney2(ev.val) + (ev.priced ? '' : '+') : ''}` : ''; return; }
     const tot = $('#' + bid + ' .tot'); if (tot) tot.textContent = cases ? `${fmtC(cases)} ${t('casesWord')}${bid === 'boxSale' && amt ? ' · ' + fmtMoney2(amt) + (priced ? '' : '+') : ''}` : '';
   });
   MC.onclick = e => {
+    const rs = e.target.closest('.px-reset'); if (rs) { e.preventDefault(); const el = rs.closest('.sku'); el.querySelector('.px-in').value = priceOf(el.dataset.sku) ?? ''; upd(); return; }
     const b2 = e.target.closest('.st-m,.st-p');
     if (b2) { const inp = b2.parentElement.querySelector('input'); inp.value = Math.max(0, (+inp.value || 0) + (b2.classList.contains('st-p') ? 1 : -1)) || ''; upd(); return; }
     const c = e.target.closest('[data-int],[data-why]'); if (c) { c.classList.toggle('on'); return; }
@@ -3166,7 +3235,7 @@ function visitModal(id, start) {
   $('#vSave').onclick = async () => {
     upd();
     const note = $('#vNote').value.trim(), rec = { kind: pick };
-    if (pick === 'sale') { rec.items = qtyOf('boxSale'); const so = qtyOf('boxOut2'); if (Object.keys(so).length) rec.swapOut = so; }
+    if (pick === 'sale') { rec.items = qtyOf('boxSale'); const px = customPx(); if (Object.keys(px).length) rec.px = px; const so = qtyOf('boxOut2'); if (Object.keys(so).length) rec.swapOut = so; }
     if (pick === 'swap') { rec.swapOut = qtyOf('boxOut'); rec.swapIn = qtyOf('boxIn'); }
     if (pick === 'checkin') { const st = $('#modalCard [data-stock].on'); if (st) rec.stock = st.dataset.stock; }
     if (pick === 'lead' || pick === 'unsure') {
@@ -3202,7 +3271,7 @@ function visitModal(id, start) {
       const d = new Date(), dir = `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${id}`;
       rec.photos = { before: [], after: [] };
       for (const sd of ['before', 'after']) shots[sd].forEach((data, i) => { const path = `${dir}/${v.id}-${sd}-${i + 1}.jpg`; rec.photos[sd].push(path); photoQ.push({ path, data, vid: v.id }); });
-      savePhotoQ(); setTimeout(flushPhotos, 300);
+      savePhotoQ(); renderPhotoPush(); setTimeout(flushPhotos, 300);
     }
     await api.saveMeta('order:' + v.id, Object.assign(rec, { sn: s.n, sc: s.c, order: pick === 'sale' && total > 0, visit: v.id, store: id, at: v.created_at, rep: v.rep_name, rep_id: v.rep_id }));
     // keep the contacts directory in step with leads and not-sure visits
